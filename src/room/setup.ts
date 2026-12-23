@@ -47,7 +47,7 @@ export function createSetup(o: { clis(): Promise<Clis>; needs(): Promise<NeedsPa
     const mine = current = { id: j.id, stop() { skipped = true; stop(); } };
     show();
     const [cli, what] = j.id.split(':');
-    const onLine = (l: string) => { j.line = sanitize(l, 2000); if (what !== 'install') j.page = /https:\/\/[^\s"'<>]+/.exec(l)?.[0] ?? j.page; show(); };
+    const onLine = (l: string) => { j.line = sanitize(l, 2000); if (what !== 'install') j.page = /https:\/\/[^\s"'<>]+/.exec(l)?.[0] ?? (cli === 'door' ? undefined : j.page); show(); }; // the door goes on by itself once it is allowed
     let error: string | undefined;
     try {
       const clis = await o.clis();
