@@ -16,13 +16,15 @@ const ANSWER_MS = 15 * 60_000, TRY_MS = 3000;
 // are still being made. The name is looked up where it is kept: a public DNS server that is asked too early remembers
 // "no such name" for minutes, and then tells friends the same.
 let keepers: Promise<string[]> | undefined;
-const ownServers = () => keepers ??= resolveNs('ts.net').then(ns => Promise.all(ns.map(n => resolve4(n)))).then(a => a.flat());
+const ownServers = () => keepers ??= resolveNs('ts.net').then(ns => Promise.all(ns.map(n => resolve4(n)))).then(a => { if (!a.flat().length) throw new Error('nobody keeps ts.net'); return a.flat(); });
 async function answers(url: string): Promise<boolean> {
   const { hostname } = new URL(url), dns = new Resolver({ timeout: 2000, tries: 1 });
-  const host = await ownServers().then(ips => { dns.setServers(ips); return dns.resolve4(hostname); }).then(a => a[0], async e => {
-    if (['ENOTFOUND', 'ENODATA'].includes(e.code)) return undefined;
+  const host = await ownServers().then(ips => {
+    dns.setServers(ips);
+    return dns.resolve4(hostname).catch(e => { if (['ENOTFOUND', 'ENODATA'].includes(e.code)) return []; throw e; }); // not there yet
+  }).then(a => a[0], async () => {
     keepers = undefined;
-    return (await lookup(hostname, 4)).address; // some networks only allow their own DNS
+    return (await lookup(hostname, 4)).address; // some networks only allow their own DNS, or do not know who keeps a name
   }).catch(() => undefined);
   if (!host) return false;
   return new Promise(ok => {

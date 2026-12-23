@@ -21,7 +21,7 @@ function setup(n = none(), clis = [cli('claude'), cli('codex', { installed: true
   };
   const s = createSetup({ changed: j => sent.push(j), done: id => { done.push(id); },
     clis: async () => ({ cliStatus: async () => clis, fixPath: async () => {}, runSetup: (c: string, what: string, line: any) => run(`${c}:${what}`, line) }) as any,
-    needs: async () => ({ needs: async () => n, runNeed: (id: string, line: any) => run(id, line) }) as any });
+    needs: async () => ({ needs: async () => n, runNeed: (id: string, line: any) => run(id, line) }) as any, door: line => run('door', line) });
   return { s, runs, done, sent, states: () => s.jobs().map(j => `${j.id} ${j.state}`) };
 }
 
@@ -49,6 +49,18 @@ test('setup: one step at a time; more can be added while it runs, but never twic
   assert.deepEqual([states(), done], [['claude:install done', 'claude:login done', 'tailscale done'], ['claude:install', 'claude:login', 'tailscale']]);
   await s.want(['local']); await tick(); // a new list, without the finished steps
   assert.deepEqual(states(), ['ollama busy', 'model waiting']);
+  s.close();
+});
+
+test('setup: the web address waits for no other step, and can be asked for again while the last one still ends', async () => {
+  const { s, runs, states } = setup();
+  await s.want(['claude']); await tick(); await s.want(['friends']); await tick();
+  assert.deepEqual([runs.map(r => r.id), states()], [['claude:install', 'door'], ['claude:install busy', 'claude:login waiting', 'door busy']]);
+  s.skip('door'); await s.want(['friends']); // the first one has not ended yet
+  await tick(); await tick();
+  assert.deepEqual([runs.map(r => [r.id, r.stopped]), states()[2]], [[['claude:install', false], ['door', true], ['door', false]], 'door busy']);
+  await runs[2].end({ ok: true });
+  assert.equal(states()[2], 'door done');
   s.close();
 });
 

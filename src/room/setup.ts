@@ -1,5 +1,6 @@
 // Setting up this computer: what is missing, in which order it is installed, and how far that is. Runs here and not in
-// the page, so closing or reloading the page loses nothing. One step at a time; pages show jobs() and send clicks back.
+// the page, so closing or reloading the page loses nothing. One step at a time, except that the room's web address waits
+// for nobody and holds up nobody; pages show jobs() and send clicks back.
 import { sanitize } from '../shared.ts';
 import type { CliStatus, Setup } from './clis.ts';
 import type { Needs } from './needs.ts';
@@ -36,44 +37,48 @@ const active = (j: Job) => j.state === 'waiting' || j.state === 'busy';
 
 // changed: the list is different. done: a step worked, or was not needed ('model' when the model is already here).
 export function createSetup(o: { clis(): Promise<Clis>; needs(): Promise<NeedsPart>; door?(onLine: (l: string) => void): Setup; changed(jobs: Job[]): void; done(id: string): unknown }) {
-  let jobs: (Job & Step)[] = [], current: { id: string; stop(): void } | null = null, working = false, over = false;
+  let jobs: (Job & Step)[] = [], over = false;
+  const running = new Map<Job, { stop(): void; stopped: boolean }>(), working = new Set<boolean>();
+  const going = (j: Job) => active(j) && !running.get(j)?.stopped;
   const view = (): Job[] => jobs.map(({ id, title, state, line, page, raw }) => ({ id, title, state, line, ...(page ? { page } : {}), ...(raw ? { raw } : {}) }));
   const show = () => o.changed(view());
 
   async function step(j: Job & Step) {
     j.state = 'busy'; j.line = j.busy; j.page = j.raw = undefined;
-    let skipped = false, stop = () => {};
-    const mine = current = { id: j.id, stop() { skipped = true; stop(); } };
+    let stop = () => {};
+    const mine = { stopped: false, stop() { mine.stopped = true; stop(); } };
+    running.set(j, mine);
     show();
     const [cli, what] = j.id.split(':');
     const onLine = (l: string) => { j.line = sanitize(l, 2000); if (what !== 'install') j.page = /https:\/\/[^\s"'<>]+/.exec(l)?.[0] ?? (cli === 'door' ? undefined : j.page); show(); }; // the door goes on by itself once it is allowed
     let error: string | undefined;
     try {
       const clis = await o.clis();
-      if (what === 'login' && (await clis.cliStatus()).some(c => c.cli === cli && c.ready)) { j.state = 'done'; j.line = ''; current = null; return; } // still logged in from before
+      if (what === 'login' && (await clis.cliStatus()).some(c => c.cli === cli && c.ready)) { j.state = 'done'; j.line = ''; running.delete(j); return; } // still logged in from before
       const run = cli === 'door' ? o.door!(onLine) : what ? clis.runSetup(cli, what as 'install' | 'login', onLine) : (await o.needs()).runNeed(cli, onLine);
       stop = run.stop;
-      if (skipped) stop();
+      if (mine.stopped) stop();
       const r = await run.done;
       if (r.ok) { await clis.fixPath(); await o.done(j.id); } // a new program may sit in a folder that was not on PATH before
       else error = r.error || 'That did not finish';
     } catch (e: any) { error = e.message; }
-    if (current === mine) current = null;
+    running.delete(j);
     j.page = undefined;
     if (error === undefined) { j.state = 'done'; j.line = ''; return; }
-    const plain = !skipped && PLAIN.find(([re]) => re.test(error))?.[1];
-    j.state = 'failed'; j.line = skipped ? 'Skipped' : plain || error;
+    const plain = !mine.stopped && PLAIN.find(([re]) => re.test(error))?.[1];
+    j.state = 'failed'; j.line = mine.stopped ? 'Skipped' : plain || error;
     if (plain) j.raw = error;
   }
-  async function work() {
-    if (working) return;
-    working = true;
-    for (let j; !over && (j = jobs.find(x => x.state === 'waiting')); show()) {
+  async function work(door: boolean) {
+    if (working.has(door)) return;
+    working.add(door);
+    for (let j; !over && (j = jobs.find(x => x.state === 'waiting' && (x.id === 'door') === door)); show()) {
       const before = jobs.find(x => x.id === j.after && x.state === 'failed');
       if (before) { j.state = 'failed'; j.line = `${before.title} first`; } else await step(j);
     }
-    working = false;
+    working.delete(door);
   }
+  const start = () => { show(); void work(true); void work(false); };
   return {
     jobs: view,
     // Adds what is missing for `want` to the list and starts. A finished list makes room for the new one.
@@ -81,21 +86,21 @@ export function createSetup(o: { clis(): Promise<Clis>; needs(): Promise<NeedsPa
       const [clis, needs] = await Promise.all([want.some(w => !['local', 'tailscale', 'friends'].includes(w)) ? o.clis().then(m => m.cliStatus()) : [], want.includes('local') || want.includes('tailscale') ? o.needs().then(m => m.needs()) : null]);
       if (over) return [];
       if (want.includes('local') && needs?.model.ready) await o.done('model');
-      const add = plan(want, clis, needs).filter(s => !jobs.some(j => j.id === s.id && active(j)));
+      const add = plan(want, clis, needs).filter(s => !jobs.some(j => j.id === s.id && going(j))); // one that is being stopped does not count
       if (!jobs.some(active)) jobs = [];
       // A step that failed earlier but is not needed any more must not hold back the one after it.
       jobs = [...jobs.filter(j => !add.some(s => s.id === j.id || (s.after === j.id && !active(j)))), ...add.map(s => ({ ...s, state: 'waiting' as const, line: '' }))];
-      show(); void work();
+      start();
       return view().filter(active);
     },
     retry(id: string) {
       for (const j of jobs) if (j.state === 'failed' && (j.id === id || j.after === id)) { j.state = 'waiting'; j.line = ''; j.raw = undefined; }
-      show(); void work();
+      start();
     },
     skip(id: string) {
       const j = jobs.find(x => x.id === id);
-      if (current?.id === id) current.stop(); else if (j?.state === 'waiting') { j.state = 'failed'; j.line = 'Skipped'; show(); }
+      if (j?.state === 'waiting') { j.state = 'failed'; j.line = 'Skipped'; show(); } else if (j) running.get(j)?.stop();
     },
-    close() { over = true; current?.stop(); },
+    close() { over = true; for (const r of running.values()) r.stop(); },
   };
 }

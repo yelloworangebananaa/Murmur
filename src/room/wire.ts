@@ -143,13 +143,20 @@ export function hubMsg(m: any): HubMsg | null {
 }
 
 // A computer that sleeps, loses its network or is switched off says no goodbye: the connection stays open and silent.
-// So each side asks now and then, and hangs up when nothing at all came back. (Old versions answer too: `ws` does it.)
+// So each side asks now and then, and hangs up when nothing at all came back. A part of a big file that is still coming in
+// counts. Version 1.0 only answers, and its answer waits behind everything that is on its way there, so it gets longer.
 export const ALIVE_MS = 10_000;
 export function hangUpWhenSilent(ws: { ping(): void; terminate(): void; readyState: number; on(e: string, f: () => void): unknown }, ms = ALIVE_MS) {
-  let missed = 0;
+  let missed = 0, asks = false, read = 0;
   const heard = () => { missed = 0; };
-  for (const e of ['open', 'message', 'ping', 'pong']) ws.on(e, heard);
-  const t = setInterval(() => { if (ws.readyState !== 1) return; if (++missed > 3) ws.terminate(); else ws.ping(); }, ms);
+  for (const e of ['open', 'message', 'pong']) ws.on(e, heard);
+  ws.on('ping', () => { asks = true; heard(); });
+  const t = setInterval(() => {
+    if (ws.readyState !== 1) return;
+    const n = (ws as any)._socket?.bytesRead ?? 0;
+    if (n !== read) { read = n; heard(); }
+    if (++missed > (asks ? 3 : 30)) ws.terminate(); else ws.ping();
+  }, ms);
   ws.on('close', () => clearInterval(t));
 }
 
@@ -176,12 +183,15 @@ function channel<M>(ws: Sock, s: Session, check: (m: any) => M | null) {
   return { ch, recv };
 }
 
-export const deny = (ws: Sock, error: string) => { if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'denied', error })); ws.close(); };
+// Says goodbye, and does not wait long for the answer: until it comes, the other side could go on sending.
+export const hangUp = (ws: Sock) => { ws.close(); setTimeout(() => ws.terminate(), 1000).unref(); };
+export const deny = (ws: Sock, error: string) => { if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'denied', error })); hangUp(ws); };
 
 // Hub side. 'denied': wrong room or key (caller counts it and calls deny()); null: protocol violation, timeout or close
 // (already terminated). Opening the sealed hello proves the peer holds the room key without ever sending it.
-export function accept(ws: Sock, keyOf: (roomId: string) => string | undefined, ms = HELLO_MS) {
-  return new Promise<{ roomId: string; hello: Hello; ch: Channel<PeerMsg> } | 'denied' | null>(done => {
+// keyOf may give several keys; the answer says which one it was.
+export function accept(ws: Sock, keyOf: (roomId: string) => string | string[] | undefined, ms = HELLO_MS) {
+  return new Promise<{ roomId: string; key: string; hello: Hello; ch: Channel<PeerMsg> } | 'denied' | null>(done => {
     const nonce = newNonce();
     let state: 'wait' | 'over' = 'wait', recv: ((raw: Buffer, bin: boolean) => void) | undefined;
     const end = (v: Parameters<typeof done>[0]) => { clearTimeout(late); state = 'over'; done(v); };
@@ -190,14 +200,16 @@ export function accept(ws: Sock, keyOf: (roomId: string) => string | undefined, 
     ws.on('message', (raw: Buffer, bin: boolean) => {
       if (recv) return recv(raw, bin);
       if (state === 'over' || bin) { ws.terminate(); return end(null); } // one hello only
-      let m: any, me: Hello | null = null, s: Session | undefined;
+      let m: any, me: Hello | null = null, s: Session | undefined, key = '';
       try { m = JSON.parse(String(raw)); } catch { ws.terminate(); return end(null); }
-      const key = m?.t === 'hello' && isId(m.roomId) ? keyOf(m.roomId) : undefined;
-      try { s = session(key!, nonce, m.nonce, true); me = hello(s.open(Buffer.from(String(m.box), 'base64'))); } catch {}
+      for (const k of m?.t === 'hello' && isId(m.roomId) ? [keyOf(m.roomId) ?? []].flat() : []) {
+        try { s = session(k, nonce, m.nonce, true); me = hello(s.open(Buffer.from(String(m.box), 'base64'))); } catch { continue; }
+        key = k; break;
+      }
       if (!key || !s || !me) return end('denied');
       const c = channel(ws, s, peerMsg);
       recv = c.recv;
-      end({ roomId: m.roomId, hello: me, ch: c.ch });
+      end({ roomId: m.roomId, key, hello: me, ch: c.ch });
     });
     ws.send(JSON.stringify({ t: 'challenge', nonce }));
   });

@@ -108,7 +108,7 @@ func run(ctx context.Context, dir, port string) error {
 		}
 		to.ServeHTTP(w, r)
 	})
-	web := &http.Server{Handler: pass, ReadHeaderTimeout: 10 * time.Second,
+	web := &http.Server{Handler: pass, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute,
 		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
 			open.Store(c, true)
 			return withVisitor(context.WithValue(ctx, itself{}, c), c)

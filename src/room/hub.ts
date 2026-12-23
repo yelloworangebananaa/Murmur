@@ -7,12 +7,13 @@ import { readFileSync, writeFileSync, mkdirSync, readdirSync, renameSync, rmSync
 import { open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { newId, newToken, sanitize } from '../shared.ts';
-import { accept, deny, hangUpWhenSilent, MAX_FRAME, type Channel, type PeerMsg, type Sock } from './wire.ts';
+import { accept, deny, hangUp, hangUpWhenSilent, MAX_FRAME, type Channel, type PeerMsg, type Sock } from './wire.ts';
 import { Room, MAX_HOPS, type Member, type Out } from './room.ts';
 
 export { merge3, MAX_HOPS, type Ev } from './room.ts';
 export const ROOM_HUB_PORT = 7440;
 const FAIL_MAX = 10, FAIL_WINDOW = 10 * 60_000;
+const STRANGERS_MAX = 50, STRANGER_BYTES = 64 << 10; // before the hello is in: connections per address, and what each may send
 
 // What a friend sees when they open an invite link in a browser. The room key is in the #fragment, which browsers never
 // send, so only this script sees it; it passes the whole link to the app the same way.
@@ -32,6 +33,8 @@ export async function createRoomHub(o: { dataDir: string; port?: number; host?: 
   for (const f of readdirSync(dir).filter(f => f.endsWith('.json'))) {
     try { const r = new Room(JSON.parse(readFileSync(join(dir, f), 'utf8'))); rooms.set(r.id, r); } catch {}
   }
+  let openId: string | null = null; // the one room that people can be in; the others are only stored here
+  const replaced = new Map<string, string[]>(); // keys of links that the host replaced since the start
   const timers = new Map<string, NodeJS.Timeout>();
   // ponytail: whole room rewritten as one JSON file (debounced); move to sqlite if rooms get huge.
   // Used when closing: at once, in one go.
@@ -78,7 +81,7 @@ export async function createRoomHub(o: { dataDir: string; port?: number; host?: 
   wss.on('error', () => {}); // ws repeats the server's errors here; unheard, a taken port would end the app instead of rejecting listen() below
   // Failed hellos per IP; too many in the window and that IP is refused until it expires.
   // ponytail: in-memory map, cleared wholesale if it grows huge.
-  const fails = new Map<string, { n: number; at: number }>();
+  const fails = new Map<string, { n: number; at: number }>(), strangers = new Map<string, number>();
   wss.on('connection', async (ws, req) => {
     ws.on('error', () => {});
     hangUpWhenSilent(ws);
@@ -86,18 +89,32 @@ export async function createRoomHub(o: { dataDir: string; port?: number; host?: 
     const direct = req.socket.remoteAddress ?? '', via = req.headers['x-forwarded-for'], ip = via && /^(::ffff:)?127\.|^::1$/.test(direct) ? String(via).split(',').at(-1)!.trim() : direct;
     const f = fails.get(ip);
     if (f && Date.now() - f.at > FAIL_WINDOW) fails.delete(ip);
+    // Until someone has shown that they have the link, they get little room: a hello is small.
+    let sent = 0;
+    const count = (d: Buffer) => { if ((sent += d.length) > STRANGER_BYTES) ws.terminate(); };
+    req.socket.on('data', count);
     if ((fails.get(ip)?.n ?? 0) >= FAIL_MAX) return deny(ws, 'too many wrong links from your address; try again later');
     let room: Room | undefined, me: Member | undefined;
     ws.on('close', () => { if (room && me) deliver(room, room.leave(me)); });
-    // Counted before the hello is in, so that one address cannot hold many half-open connections either.
-    if (fails.size > 10_000) fails.clear();
-    const g = fails.get(ip) ?? { n: 0, at: Date.now() };
-    g.n++; fails.set(ip, g);
-    const a = await accept(ws, id => rooms.get(id)?.key);
-    if (a === 'denied') return deny(ws, 'room not found or wrong link');
-    g.n--;
+    // Not a refusal, so that the app tries again: a whole class may come from one address at the same moment.
+    const n = strangers.get(ip) ?? 0;
+    if (n >= STRANGERS_MAX) return hangUp(ws);
+    strangers.set(ip, n + 1);
+    const a = await accept(ws, id => { const r = rooms.get(id); return r && [r.key, ...replaced.get(id) ?? []]; });
+    const left = strangers.get(ip)! - 1;
+    if (left) strangers.set(ip, left); else strangers.delete(ip);
+    if (a === 'denied') {
+      if (fails.size > 10_000) fails.clear();
+      const g = fails.get(ip) ?? { n: 0, at: Date.now() };
+      g.n++; fails.set(ip, g);
+      return deny(ws, 'room not found or wrong link');
+    }
     if (!a || ws.readyState !== 1) return;
     const r = room = rooms.get(a.roomId)!;
+    // Friends' apps come back by themselves with the link they have, so this is no wrong try.
+    if (a.key !== r.key) return deny(ws, 'this invite link was replaced; ask for the new one');
+    if (r.id !== openId) return hangUp(ws); // no refusal: their app tries again until the host opens the room again
+    req.socket.off('data', count);
     const old = r.peers.get(a.hello.peerId);
     if (old) link.get(old)?.ws.close(); // same computer reconnecting: drop its old socket
     const [p, out] = r.join(a.hello);
@@ -111,12 +128,18 @@ export async function createRoomHub(o: { dataDir: string; port?: number; host?: 
     port: (server.address() as any).port as number,
     createRoom(name: string, maxHops: number | null = MAX_HOPS) {
       const r = new Room({ id: newId(), name: sanitize(name, 60) || 'room', key: newToken(), maxHops });
-      rooms.set(r.id, r); save(r);
+      rooms.set(r.id, r); save(r); openId = r.id;
       return { id: r.id, key: r.key };
+    },
+    // Lets people into this room and no other; null: into none. Everyone who is in another one is out.
+    openRoom(roomId: string | null) {
+      if (roomId !== openId) for (const c of wss.clients) hangUp(c);
+      openId = roomId;
     },
     newKey(roomId: string) {
       const r = rooms.get(roomId);
       if (!r) throw new Error('room not found');
+      replaced.set(r.id, [r.key, ...replaced.get(r.id) ?? []].slice(0, 20));
       r.key = newToken(); writeRoom(r); save(r); // at once, so that the old link does not work again after a crash
       for (const c of wss.clients) c.terminate();
       return r.key;

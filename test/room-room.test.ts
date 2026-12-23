@@ -205,17 +205,51 @@ test('room: board and lead are saved with the room', () => {
   assert.equal((out.find(o => o.to === p && o.m.t === 'board')!.m as any).board.lead, 'b-ag');
 });
 
-test('hub: behind the web address people are told apart, and silent connections count too', async () => {
-  const hub = await createRoomHub({ dataDir: mkdtempSync(join(tmpdir(), 'overprint-room-')), port: 0, host: '127.0.0.1' });
-  const socks: WebSocket[] = [];
-  const first = (from: string) => new Promise<string>(ok => { const ws = new WebSocket(`ws://127.0.0.1:${hub.port}/ws`, { headers: { 'x-forwarded-for': from } }); socks.push(ws); ws.once('message', d => ok(JSON.parse(String(d)).t)); });
-  try {
-    for (let i = 0; i < 10; i++) assert.equal(await first('203.0.113.7'), 'challenge'); // never say hello
-    assert.equal(await first('203.0.113.7'), 'denied');
-    assert.equal(await first('8.8.8.8, 203.0.113.7'), 'denied'); // what the visitor wrote in the header does not help
-    assert.equal(await first('203.0.113.8'), 'challenge');
-  } finally { for (const s of socks) s.terminate(); await hub.close(); }
-});
+// Behind the web address everyone comes from this computer, and the header says who it is.
+async function atHub(f: (h: { hub: Awaited<ReturnType<typeof createRoomHub>>; open(from: string): WebSocket; join(id: string, key: string, from?: string, n?: number): Promise<string> }) => Promise<void>) {
+  const hub = await createRoomHub({ dataDir: mkdtempSync(join(tmpdir(), 'overprint-room-')), port: 0, host: '127.0.0.1' }), socks: WebSocket[] = [];
+  const open = (from: string) => { const ws = new WebSocket(`ws://127.0.0.1:${hub.port}/ws`, { headers: { 'x-forwarded-for': from } }); ws.on('error', () => {}); socks.push(ws); return ws; };
+  const join1 = async (id: string, key: string, from = '203.0.113.7', n = 0) => { const c = await connect(open(from), id, key, { peerId: `peer-${n}`, name: 'x', folder: '' }); return !c ? 'closed' : 'denied' in c ? c.denied : 'in'; };
+  try { await f({ hub, open, join: join1 }); } finally { for (const s of socks) s.terminate(); await hub.close(); }
+}
+const LOCKED = 'too many wrong links from your address; try again later', WRONG = 'room not found or wrong link', REPLACED = 'this invite link was replaced; ask for the new one';
+
+test('hub: behind the web address people are told apart, and a visitor cannot choose who they are', () => atHub(async ({ hub, join }) => {
+  const { id, key } = hub.createRoom('r');
+  for (let i = 0; i < 10; i++) assert.equal(await join(id, 'wrong'), WRONG);
+  assert.equal(await join(id, key), LOCKED);
+  assert.equal(await join(id, key, '8.8.8.8, 203.0.113.7'), LOCKED); // what the visitor wrote in the header does not help
+  assert.equal(await join(id, key, '203.0.113.8'), 'in');
+}));
+
+test('hub: a class behind one address gets in at the same moment, and a replaced link locks nobody out', () => atHub(async ({ hub, join }) => {
+  const { id, key } = hub.createRoom('class');
+  assert.deepEqual(new Set(await Promise.all(Array.from({ length: 30 }, (_, i) => join(id, key, undefined, i)))), new Set(['in']));
+  const fresh = hub.newKey(id);
+  for (let i = 0; i < 12; i++) assert.equal(await join(id, key, undefined, i), REPLACED); // their apps come back by themselves
+  assert.equal(await join(id, fresh), 'in');
+}));
+
+test('hub: strangers get few connections and little memory before they show the link', () => atHub(async ({ hub, open, join }) => {
+  const { id, key } = hub.createRoom('r'), first = (ws: WebSocket) => new Promise<string>(ok => { ws.once('message', () => ok('challenge')); ws.once('close', () => ok('closed')); });
+  const big = open('203.0.113.9'); await first(big);
+  big.send(Buffer.alloc(1 << 20)); // far more than a hello
+  await new Promise(r => big.once('close', r));
+  assert.deepEqual(new Set(await Promise.all(Array.from({ length: 50 }, () => first(open('203.0.113.7'))))), new Set(['challenge']));
+  assert.equal(await join(id, key), 'closed'); // not refused for good: the app tries again
+  assert.equal(await join(id, key, '203.0.113.8'), 'in');
+}));
+
+test('hub: only the open room lets people in; the link of a closed one works again when it is opened', () => atHub(async ({ hub, open, join }) => {
+  const a = hub.createRoom('a'), ws = open('203.0.113.7');
+  assert.ok(await connect(ws, a.id, a.key, { peerId: 'peer-a', name: 'x', folder: '' }));
+  const out = new Promise(r => ws.once('close', r)), b = hub.createRoom('b');
+  hub.openRoom(null); hub.openRoom(b.id); await out;
+  assert.equal(await join(a.id, a.key), 'closed');
+  assert.equal(await join(b.id, b.key), 'in');
+  hub.openRoom(a.id);
+  assert.equal(await join(a.id, a.key), 'in');
+}));
 
 test('hub: the invite page explains itself and hands the link to the app without sending the key anywhere', async () => {
   const hub = await createRoomHub({ dataDir: mkdtempSync(join(tmpdir(), 'overprint-room-')), port: 0, host: '127.0.0.1' });

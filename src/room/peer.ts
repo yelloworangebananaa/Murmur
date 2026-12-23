@@ -155,9 +155,10 @@ export async function createPeer(o: { home: string; port?: number; hubPort?: num
   };
   const sendState = () => toUi(state());
 
-  function leave() { const d = door; door = null; d?.close(); setup.skip('door'); session?.close(); session = null; }
+  function leave() { const d = door; door = null; d?.close(); setup.skip('door'); session?.close(); session = null; hub?.openRoom(null); }
   function enter(room: RoomConf, name: string) {
     leave();
+    if (room.hosted) hub?.openRoom(room.roomId);
     conf.name = sanitize(name, 32) || 'guest'; conf.room = room; saveConf();
     session = openSession({ room, me: { id: conf.peerId, name: conf.name }, agents: conf.agents, turn: i => i.agent.cli === 'api' ? apiTurn(i) : runTurn(i),
       serve(call) { const { token, close } = mcp.open(call); return { mcp: { url: `${url()}/mcp`, tokenEnv: MCP_TOKEN_ENV, token }, close }; },
