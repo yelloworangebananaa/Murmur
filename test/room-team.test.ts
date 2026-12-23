@@ -204,6 +204,8 @@ test('a new invite link puts everyone out but the host, and the old one never wo
     await until('sam is out', () => B.state().room!.denied);
     await until('the host is back', () => A.state().room!.connected && A.state().peers.length === 1);
     writeFileSync(join(fa, 'after.txt'), 'x');
+    // Two people in one process, which the app never has: macOS can drop a change when a second folder is watched right after it.
+    await until('the host has the file', () => A.state().files.includes('after.txt'));
     await assert.rejects(async () => B.api.newLink({}), /only the person who hosts/);
     await B.api.join({ name: 'sam', link, folder: fb });
     await until('sam is in again', () => existsSync(join(fb, 'after.txt')));
