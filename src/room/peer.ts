@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join, resolve, extname } from 'node:path';
 import { homedir, networkInterfaces } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
+import { execFile } from 'node:child_process';
 import { WebSocket, WebSocketServer } from 'ws';
 import { newId, sanitize, isId } from '../shared.ts';
 import { createRoomHub, ROOM_HUB_PORT, MAX_HOPS, type Ev } from './hub.ts';
@@ -18,6 +18,8 @@ import { createCrew, type AgentDef, type Turn } from './crew.ts';
 import { boardOp, type BoardOp, type BoardView } from './board.ts';
 import { TEAM_TOOLS, teamCall } from './tools.ts';
 import { createMcp, MCP_TOKEN_ENV } from './mcp.ts';
+import { fileVault, type ProviderView, type Vault } from './providers.ts';
+export type { Vault };
 
 export const ROOM_UI_PORT = 7441;
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
@@ -27,18 +29,8 @@ const ownAssets = () => ({ web: fileURLToPath(new URL('./web/', import.meta.url)
 // Parts of the app that load on first use; tests pass fakes.
 const PARTS = { providers: () => import('./providers.ts'), api: () => import('./api.ts'), clis: () => import('./clis.ts') };
 type Parts = { [K in keyof typeof PARTS]: () => Promise<any> };
-type ProviderView = { id: string; name: string; style: 'openai' | 'anthropic'; baseUrl: string; hasKey: boolean };
-export type Vault = { kind: 'os' | 'file'; seal(s: string): string; open(s: string): string };
 const REPLY_MS = 15_000;
 
-// Without an OS keychain (`npm start`): API keys are encrypted with a key file only this user can read.
-function fileVault(home: string): Vault {
-  const file = join(home, 'vault.key');
-  const key = () => { if (!existsSync(file)) writeFileSync(file, randomBytes(32).toString('base64'), { mode: 0o600 }); return Buffer.from(readFileSync(file, 'utf8'), 'base64'); };
-  return { kind: 'file',
-    seal(s) { const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', key(), iv); return Buffer.concat([iv, c.update(s, 'utf8'), c.final(), c.getAuthTag()]).toString('base64'); },
-    open(s) { const b = Buffer.from(s, 'base64'), d = createDecipheriv('aes-256-gcm', key(), b.subarray(0, 12)); d.setAuthTag(b.subarray(-16)); return Buffer.concat([d.update(b.subarray(12, -16)), d.final()]).toString('utf8'); } };
-}
 // Servers like to repeat the key in their error text. It must not reach the room, the page or a log.
 const hide = (text: unknown, key?: string) => key ? String(text).split(key).join('[key]') : String(text);
 
@@ -97,11 +89,7 @@ export async function createPeer(o: { home: string; port?: number; hubPort?: num
   saveConf();
   const parts: Parts = { ...PARTS, ...o.parts }, assets = o.assets ?? ownAssets(), vault = o.vault ?? fileVault(o.home);
   const providers: { list(): ProviderView[]; save(p: unknown): ProviderView; remove(id: string): void; get(id: string): any; models(x: unknown): Promise<string[]>; local(): Promise<unknown[]> } =
-    await parts.providers().then(m => m.createProviders(o.home, vault), e => {
-      if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e; // MERGE: drop this fallback once providers.ts is in the tree
-      const no = () => { throw new Error('this build has no API agents'); };
-      return { list: () => [], get: () => undefined, save: no, remove: no, models: no, local: no };
-    });
+    (await parts.providers()).createProviders(o.home, vault);
 
   let hub: Awaited<ReturnType<typeof createRoomHub>> | null = null;
   let ws: WebSocket | null = null, inRoom = false, connected = false, roomName = '', myColor = '', denied = '', closing = false, retry: NodeJS.Timeout | undefined;
@@ -199,7 +187,7 @@ export async function createPeer(o: { home: string; port?: number; hubPort?: num
     last: !inRoom && conf.room ? { name: conf.room.name ?? '', folder: conf.room.folder, hosted: !!conf.room.hosted } : null,
     run: inRoom ? runSteps(root) : [],
     room: inRoom && conf.room ? { name: roomName, invite: conf.room.invite, folder: conf.room.folder, hosted: !!conf.room.hosted, connected, denied, maxHops: presence.maxHops } : null,
-    peers: presence.peers, agents: presence.agents, mine: crew.list(), access: Object.fromEntries(conf.agents.map(a => [a.id, !!a.fullAccess])), files: sync?.paths() ?? [], feed, board,
+    peers: presence.peers, agents: presence.agents, mine: crew.list().map(a => ({ ...a, providerId: crew.get(a.id)?.providerId })), access: Object.fromEntries(conf.agents.map(a => [a.id, !!a.fullAccess])), files: sync?.paths() ?? [], feed, board,
     providers: providers.list().map(({ id, name, style, baseUrl, hasKey }) => ({ id, name, style, baseUrl, hasKey })), vault: vault.kind });
   const sendState = () => toUi(state());
 
@@ -314,6 +302,11 @@ export async function createPeer(o: { home: string; port?: number; hubPort?: num
     },
     removeAgent(b) { crew.remove(b.id); conf.agents = conf.agents.filter(a => a.id !== b.id); saveConf(); crew.publish(); },
     stopAgent(b) { crew.stop(b.id); },
+    // Shows the project in Finder, Explorer or the file manager. Only ever this room's folder.
+    openFolder() {
+      if (!inRoom) throw new Error('open a room first');
+      execFile(process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open', [root], () => {});
+    },
     async pickFolder() { return { folder: await (o.pickFolder ?? askFolder)() }; },
     saveProvider: b => keySafe(b.key, async () => { const { id, name, style, baseUrl, hasKey } = await providers.save({ id: b.id, name: b.name, style: b.style, baseUrl: b.baseUrl, key: b.key }); return { provider: { id, name, style, baseUrl, hasKey } }; }),
     removeProvider: b => keySafe(undefined, async () => { await providers.remove(String(b.id)); }),

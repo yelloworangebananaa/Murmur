@@ -22,7 +22,7 @@ test('crew: messages queued during a turn run together as the next turn, at the 
   const { crew, turns, sent } = setup();
   crew.wake('a1', { from: 'gio', text: 'first', hops: 0 });
   assert.equal(turns.length, 1);
-  assert.deepEqual(turns[0].extra, ['--model', 'opus', '--permission-mode', 'acceptEdits', '--disallowedTools=Bash']);
+  assert.deepEqual(turns[0].extra, ['--model', 'opus', '--permission-mode', 'acceptEdits', '--disallowedTools=Bash,PowerShell,Monitor,SendMessage,RemoteTrigger,SavePlugin', '--setting-sources=', '--strict-mcp-config']);
   assert.equal(crew.busy(), 'Ann');
   crew.wake('a1', { from: 'Bob', text: 'second', hops: 3 });
   crew.wake('a1', { from: 'Cy', text: 'third', hops: 1 });

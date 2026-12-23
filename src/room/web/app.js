@@ -83,14 +83,14 @@ function agentRow(a) {
   const about = [a.cli === 'api' ? a.model : CLI[a.cli] ?? a.cli, a.cli !== 'api' && a.model].filter(Boolean).join(', ');
   return el('li', { className: `agent-row${working ? ' working' : ''}${a.watched ? ' watched' : ''}` },
     el('button', { type: 'button', className: 'agent-main', title: a.watched ? `Stop watching ${a.name}` : `Watch what ${a.name} edits`, 'aria-pressed': String(a.watched), onclick: watchIt }, badge(a.name, a.color, true),
-      el('span', {}, el('span', { className: 'nm' }, a.name, a.lead && el('span', { className: 'lead', textContent: 'Lead' })), el('span', { className: 'doing', textContent: working ? a.doing || 'Thinking' : about }))),
+      el('span', {}, el('span', { className: 'nm' }, a.name, a.lead && el('span', { className: 'lead', textContent: 'Lead' })), el('span', { className: 'doing', textContent: working ? a.doing || 'Thinking' : a.status === 'stopped' ? 'Stopped. Write to it to start it again' : about }))),
     a.mine && working && el('button', { type: 'button', className: 'icon', 'aria-label': `Stop ${a.name}`, title: 'Stop', onclick: () => attempt(api('stopAgent', { id: a.id })) }, icon('stop')),
     a.mine && el('button', { type: 'button', className: 'icon', 'aria-label': `${a.name} settings`, title: 'Settings', onclick: () => agentSettings(a) }, icon('gear')));
 }
 function railView() {
   const mine = new Set(S.mine.map(a => a.id));
   $('r-name').textContent = S.room.name || 'Connecting…'; $('r-name').title = S.room.name || '';
-  const people = S.peers.map(p => ({ id: p.id, name: p.name, color: p.color, me: p.id ? S.agents.some(a => mine.has(a.id) && a.peerId === p.id) || (p.name === S.me.name && p.color === S.me.color) : false,
+  const people = S.peers.map(p => ({ id: p.id, name: p.name, color: p.color, me: p.id === S.me.id,
     agents: S.agents.filter(a => a.peerId === p.id).map(a => ({ ...a, claims: undefined, mine: mine.has(a.id), lead: S.board?.lead === a.id, watched: watching() === a.name })) }));
   people.sort((a, b) => b.me - a.me);
   keyed($('people'), people, p => p.id, p => el('section', { className: 'person' },
@@ -104,7 +104,10 @@ document.addEventListener('watching', () => S?.room && railView());
 const time = at => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const steps = new Map(); // agent -> its open group of steps, until it speaks
 let lastWho = null;
+const TEAM = { room_status: 'Checked the room', add_tasks: 'Added tasks', take_task: 'Took a task', assign_task: 'Handed over a task', finish_task: 'Finished a task', review_task: 'Reviewed a task', send_message: 'Sent a message' };
 function stepLine(ev) {
+  const team = /^(?:mcp__murmur__)?([a-z]+_[a-z]+)\b\s*(#\d+)?/.exec(ev.text);
+  if (team && Object.hasOwn(TEAM, team[1])) return el('li', { textContent: [TEAM[team[1]], team[2]].filter(Boolean).join(' ') });
   const [verb, path, rest] = toolPath(ev);
   return el('li', {}, `${verb} `, path ? el('button', { type: 'button', className: 'path', textContent: path, onclick: () => pick(path) }) : el('span', { className: 'path', textContent: rest ?? '' }));
 }

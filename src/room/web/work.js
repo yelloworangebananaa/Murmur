@@ -3,7 +3,7 @@ import hljs from './hl.js';
 import { $, el, icon, api, attempt, ask, choice, keyed, safeInk, store, overprint, textOn } from './ui.js';
 
 let S = null;
-export const inkOf = id => S?.agents.find(a => a.id === id)?.color;
+export const inkOf = id => (S?.agents.find(a => a.id === id) ?? S?.peers.find(p => p.id === id))?.color; // people can own and review tasks too
 export const show = choice([$('w-tasks'), $('w-files')], 'aria-selected', b => { $('tasks').hidden = b.id !== 'w-tasks'; $('files').hidden = b.id !== 'w-files'; });
 
 // ---------------- tasks ----------------

@@ -187,3 +187,36 @@ test('local server: /mcp needs a local host and a live token; pages carry a cont
     for (const p of ['/notes.txt', '/fx.js', '/%2e%2e/room.json', '/sub/x.js']) assert.equal((await fetch(A.url + p)).status, 404, p);
   } finally { await A.close(); }
 });
+
+// The whole path a real Claude agent takes: launch flags, config file, token in the environment, MCP over HTTP, the board.
+test('a claude agent gets the team tools over MCP and works a job alone', { skip: process.platform === 'win32' }, async () => {
+  const bin = tmp(), old = process.env.PATH, folder = tmp();
+  writeFileSync(join(bin, 'claude'), `#!${process.execPath}
+const fs = require('node:fs'), args = process.argv.slice(2), out = o => console.log(JSON.stringify({ session_id: 's-1', ...o }));
+const cfg = JSON.parse(fs.readFileSync(args.find(a => a.startsWith('--mcp-config=')).slice(13), 'utf8')).mcpServers.murmur;
+const auth = cfg.headers.Authorization.replace(/\\$\\{(\\w+)\\}/, (_, v) => process.env[v]), prompt = fs.readFileSync(0, 'utf8');
+const call = async (name, a) => { const r = await fetch(cfg.url, { method: 'POST', headers: { authorization: auth, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: a } }) }); return (await r.json()).result; };
+(async () => {
+  out({ type: 'system', subtype: 'init' });
+  let text = 'nothing to do';
+  if (prompt.includes('YOU LEAD')) text = (await call('add_tasks', { tasks: [{ title: 'one', paths: ['a.txt'] }] })).isError ? 'refused' : 'split';
+  else if (prompt.includes('YOUR TASK')) { fs.writeFileSync('a.txt', 'made'); text = (await call('finish_task', { task: 1, note: 'made it' })).isError ? 'refused' : 'built'; }
+  else if (prompt.includes('THE JOB IS DONE')) text = 'all done' + (args.includes('--resume') ? ', same session' : '');
+  out({ type: 'assistant', message: { content: [{ type: 'text', text }] } });
+  out({ type: 'result', subtype: 'success', is_error: false, result: text });
+})();
+`, { mode: 0o755 });
+  process.env.PATH = `${bin}:${old}`;
+  const A = await host();
+  try {
+    await A.api.create({ name: 'gio', room: 'x', folder });
+    await until('connected', () => A.state().room?.connected);
+    await A.api.addAgent({ name: 'Ann', cli: 'claude' });
+    await until('agent here', () => A.state().agents.length === 1);
+    await A.api.job({ text: 'make a file' });
+    await until('summed up', () => A.state().feed.some(e => e.text.startsWith('all done')));
+    assert.deepEqual(A.state().feed.filter(e => e.kind === 'agent' || e.kind === 'error').map(e => e.text), ['split', 'built', 'all done, same session']);
+    assert.equal(A.state().board.tasks[0].status, 'done');
+    assert.equal(readFileSync(join(folder, 'a.txt'), 'utf8'), 'made');
+  } finally { process.env.PATH = old; await A.close(); }
+});

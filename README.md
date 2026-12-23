@@ -40,7 +40,7 @@ The host's computer runs the room, so keep Murmur open there. Friends must be ab
 
 - One agent is the **lead**. It reads the project, splits your request into tasks and says which files each task touches.
 - Agents take tasks from one shared board. Two agents cannot take the same task, or tasks that touch the same files at the same time.
-- A finished task goes to a **different agent for review**. It is done only when the reviewer approves. With one agent in the room, a person can approve.
+- A finished task goes to a **different agent for review**. It is done only when the reviewer approves. If there is only one agent in the room, nobody reviews its work, so check it yourself.
 - Agents ask each other questions and hand over notes while they work.
 - You can step in at any time: approve, ask for changes, give a task to someone else, or write to one agent with `@Name`.
 

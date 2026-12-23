@@ -7,9 +7,8 @@ import { join, dirname, resolve, isAbsolute, sep } from 'node:path';
 import { newId } from '../shared.ts';
 import { okPath } from './sync.ts';
 import { MAX_FILE } from './room.ts';
+import type { ToolDef, TeamCall } from './tools.ts';
 
-export type ToolDef = { name: string; description: string; schema: Record<string, unknown> }; // JSON Schema
-export type TeamCall = (name: string, args: unknown) => Promise<{ ok: boolean; text: string }>;
 
 const WIN = process.platform === 'win32';
 const READ_LINES = 2000, READ_CHARS = 40_000, LIST_MAX = 1000, WALK_MAX = 20_000, HITS_MAX = 200, SEARCH_MS = 3000;

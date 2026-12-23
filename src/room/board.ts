@@ -194,7 +194,7 @@ export class Board {
         this.drops.delete(by.id);
         t.reviewer = undefined; t.needsPerson = undefined; t.at = Date.now();
         if (op.note) t.note = op.note;
-        if (op.verdict === 'approve') { t.status = 'done'; this.notes.push(`${by.name} approved #${t.n} ${t.title}`); return [t]; }
+        if (op.verdict === 'approve') { t.status = 'done'; t.reviewer = { id: by.id, name: by.name }; /* who checked it */ this.notes.push(`${by.name} approved #${t.n} ${t.title}`); return [t]; }
         t.rounds = by.person ? 0 : t.rounds + 1; // rule 6
         if (t.rounds >= MAX_ROUNDS) this.stuck(t, `${by.name} still wants changes after ${MAX_ROUNDS} rounds`);
         else {

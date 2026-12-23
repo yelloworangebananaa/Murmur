@@ -5,7 +5,8 @@ import { request as httpsRequest } from 'node:https';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { newId, redact, sha256 } from '../shared.ts';
 import { okPath } from './sync.ts';
-import { fileTools, type ToolDef, type TeamCall } from './files.ts';
+import { fileTools } from './files.ts';
+import type { ToolDef, TeamCall } from './tools.ts';
 import type { Out } from './agent.ts';
 
 export type Style = 'openai' | 'anthropic';
