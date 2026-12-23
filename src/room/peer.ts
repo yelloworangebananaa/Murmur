@@ -194,7 +194,8 @@ export async function createPeer(o: { home: string; port?: number; hubPort?: num
   const state = () => ({ t: 'state', me: { id: conf.peerId, name: conf.name ?? '', color: myColor }, presets: PRESETS, cwd: process.cwd(), os: process.platform,
     last: !inRoom && conf.room ? { name: conf.room.name ?? '', folder: conf.room.folder, hosted: !!conf.room.hosted } : null,
     run: inRoom ? runSteps(root) : [],
-    room: inRoom && conf.room ? { name: roomName, invite: conf.room.invite, folder: conf.room.folder, hosted: !!conf.room.hosted, connected: connected && presence.peers.length > 0, denied, maxHops: presence.maxHops } : null,
+    room: inRoom && conf.room ? { id: conf.room.roomId, name: roomName, invite: conf.room.hosted && hub ? inviteFor(hub.port, conf.room.roomId, conf.room.key) : conf.room.invite, // the address changes when Tailscale connects
+       folder: conf.room.folder, hosted: !!conf.room.hosted, connected: connected && presence.peers.length > 0, denied, maxHops: presence.maxHops } : null,
     peers: presence.peers, agents: presence.agents, mine: crew.list().map(a => ({ ...a, providerId: crew.get(a.id)?.providerId })), access: Object.fromEntries(conf.agents.map(a => [a.id, !!a.fullAccess])), files: sync?.paths() ?? [], feed, board,
     providers: providers.list().map(({ id, name, style, baseUrl, hasKey }) => ({ id, name, style, baseUrl, hasKey })), vault: vault.kind });
   const sendState = () => toUi(state());
@@ -336,7 +337,7 @@ export async function createPeer(o: { home: string; port?: number; hubPort?: num
         const say = (line: string) => toUi({ t: 'setup', cli, line: sanitize(line, 2000) });
         run = ['ollama', 'model', 'tailscale'].includes(cli) ? (await parts.needs()).runNeed(cli, say) : m.runSetup(cli, b.what, say); } catch (e) { setup = null; throw e; }
       setup = run;
-      const end = (r: { ok: boolean; error?: string }) => { setup = null; toUi({ t: 'setup', cli, done: true, ok: r.ok, ...(r.error ? { error: r.error } : {}) }); };
+      const end = (r: { ok: boolean; error?: string }) => { setup = null; toUi({ t: 'setup', cli, done: true, ok: r.ok, ...(r.error ? { error: r.error } : {}) }); if (r.ok && cli === 'tailscale') sendState(); }; // a new invite address
       run.done.then(async r => { if (r.ok) await m.fixPath?.(); end(r); }).catch(e => end({ ok: false, error: e.message })); // a new CLI may sit in a folder that was not on PATH before
     },
     cancelSetup() { setup?.stop(); },

@@ -155,6 +155,24 @@ test('board API: people run every operation, refusals come back as errors, the b
   } finally { await A.close(); }
 });
 
+test('an invite copied after Tailscale connects carries the new address, with the room still open', async () => {
+  const old = process.env.OVERPRINT_PUBLIC_HOST, invites: string[] = [], ids = new Set<string>();
+  process.env.OVERPRINT_PUBLIC_HOST = '192.168.1.5';
+  const A = await host({ publicHost: undefined, parts: { clis: async () => ({}), needs: async () => ({ runNeed: () => { process.env.OVERPRINT_PUBLIC_HOST = '100.64.1.2'; return { done: Promise.resolve({ ok: true }), stop() {} }; } }) } });
+  const ws = new WebSocket(A.url.replace('http', 'ws') + '/ws', { origin: A.url });
+  ws.on('message', d => { const m = JSON.parse(String(d)); if (m.t === 'state' && m.room) { invites.push(m.room.invite); ids.add(m.room.id); } });
+  try {
+    await new Promise(ok => ws.once('open', ok));
+    await post(A, 'create', { name: 'Ana', room: 'r', folder: tmp() });
+    await until('the first invite', () => invites.length);
+    assert.match(invites[0], /^http:\/\/192\.168\.1\.5:/);
+    await post(A, 'setupCli', { cli: 'tailscale', what: 'install' });
+    await until('the new invite', () => invites.at(-1)!.startsWith('http://100.64.1.2:'));
+    assert.equal(invites.at(-1)!.split('/r/')[1], invites[0].split('/r/')[1]); // same room, same key
+    assert.deepEqual([...ids], [invites[0].split('/r/')[1].split('#')[0]]); // the page tells rooms apart by this, so it keeps drafts and the open file
+  } finally { ws.close(); await A.close(); if (old === undefined) delete process.env.OVERPRINT_PUBLIC_HOST; else process.env.OVERPRINT_PUBLIC_HOST = old; }
+});
+
 test('CLI setup: one at a time, progress over the page socket, cancel works', async () => {
   const f = fakes(async () => {}), A = await host({ parts: f.parts }), got: any[] = [];
   const ws = new (await import('ws')).WebSocket(`${A.url.replace('http', 'ws')}/ws`, { origin: A.url });

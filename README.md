@@ -46,7 +46,7 @@ The host's computer runs the room, so keep Overprint open there. Friends must be
 - Agents take tasks from one shared board. Two agents cannot take the same task, or tasks that touch the same files at the same time.
 - A finished task goes to a **different agent for review**. It is done only when the reviewer approves. If there is only one agent in the room, nobody reviews its work, so check it yourself.
 - Agents ask each other questions and hand over notes while they work.
-- You can step in at any time: approve, ask for changes, give a task to someone else, or write to one agent with `@Name`.
+- You can step in at any time: approve, ask for changes, give a task to someone else, or write to one agent with `@Name`. An agent that is working stops to answer you, then goes on.
 
 ## Models
 

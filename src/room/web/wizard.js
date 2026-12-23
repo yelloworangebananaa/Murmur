@@ -38,7 +38,7 @@ export async function openWizard(current) {
       if (!p.c.installed) list.push({ cli: p.id, what: 'install', title: `Install ${p.name}`, busy: 'Downloading' });
       if (!ready(p.c)) list.push({ cli: p.id, what: 'login', title: `Log in to ${p.name}`, busy: 'Finish in your browser' });
     }
-    if (away && !n?.tailscale.connected) list.push({ cli: 'tailscale', what: 'install', title: n?.tailscale.installed ? 'Log in to Tailscale' : 'Install Tailscale', busy: 'Opening Tailscale' });
+    if (away && !n?.tailscale.connected) list.push({ cli: 'tailscale', what: 'install', title: n?.tailscale.installed ? 'Connect to Tailscale' : 'Install Tailscale', busy: 'Opening Tailscale' });
     if (on('local') && !n.model.ready) {
       if (!n.ollama.running) list.push({ cli: 'ollama', what: 'install', title: n.ollama.installed ? 'Start Ollama' : 'Install Ollama', busy: 'Starting' });
       list.push({ cli: 'model', what: 'install', title: `Download ${n.model.from}`, busy: 'Asking for the model' });

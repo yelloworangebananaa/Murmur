@@ -2,9 +2,9 @@
 // Every step runs from the app. Nothing here needs a terminal, and system installers ask for the password themselves.
 import { existsSync } from 'node:fs';
 import { homedir, networkInterfaces, totalmem, userInfo } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { WIN } from '../claude.ts';
-import { launch, which, type Setup } from './clis.ts';
+import { DOWNLOAD_MS, launch, which, type Setup } from './clis.ts';
 
 const MAC = process.platform === 'darwin', LINUX = !WIN && !MAC;
 const OLLAMA = 'http://127.0.0.1:11434', CONTEXT = 32_768; // agents need room for tools and files; Ollama's own default is far smaller
@@ -54,6 +54,13 @@ export function tailscaleSteps(app = tailscaleApp(), user = userInfo().username)
   return ['pkexec', 'bash', '-c', `set -o pipefail; command -v tailscale >/dev/null || curl -fsSL https://tailscale.com/install.sh | sh; tailscale up --operator=${user}`]; // prints the login link
 }
 
+// Opening the app is not enough: it can be logged in but switched off. Its own command switches it on, and prints a login link
+// when it needs one. On Linux the step above already did this.
+function tailscaleUp(app = tailscaleApp()) {
+  if (!app || LINUX) return null;
+  return [MAC ? join(app, 'Contents', 'MacOS', 'Tailscale') : join(dirname(app), 'tailscale.exe'), 'up'];
+}
+
 // Waits until `ok` is true; checks every second.
 async function until(ok: () => Promise<boolean> | boolean, ms: number, on: AbortSignal) {
   for (const end = Date.now() + ms; Date.now() < end && !on.aborted; await new Promise(r => setTimeout(r, 1000))) if (await ok()) return true;
@@ -78,7 +85,23 @@ export async function pullModel(m: { name: string; from: string }, onLine: (l: s
   await post('/api/create', { model: m.name, from: m.from, parameters: { num_ctx: CONTEXT } }, () => {});
 }
 
-export function runNeed(what: string, onLine: (line: string) => void): Setup {
+// Runs `up` until this computer is connected. Right after an install the service is not there yet, so a failure is tried again,
+// and the person can also log in from Tailscale's own window.
+async function connectTailscale(up: string[] | null, online: () => boolean, onLine: (l: string) => void, on: AbortSignal) {
+  let run: Setup | null = null, problem = '';
+  const start = () => {
+    // Without TAILSCALE_BE_CLI the Mac program tries to open its window when there is no terminal.
+    const r = run = launch('Tailscale', up!, { TAILSCALE_BE_CLI: '1' }, true, l => { if (l.includes('https://')) onLine(l); }, async () => ({ ok: true }), DOWNLOAD_MS);
+    r.done.then(x => { problem = x.error ?? ''; run = null; });
+  };
+  const ok = await until(() => { if (online()) return true; if (up && !run) start(); return false; }, 10 * 60_000, on);
+  const why = problem; // stopping it below reports a "cancelled" of its own
+  (run as Setup | null)?.stop();
+  return ok ? { ok } : { ok, error: `Tailscale is installed, but this computer is not connected to it yet${why && `: ${why}`}` };
+}
+
+const TAILSCALE = { online: onTailnet, app: () => tailscaleApp(), steps: () => tailscaleSteps(), up: () => tailscaleUp() };
+export function runNeed(what: string, onLine: (line: string) => void, tail: { online(): boolean; app(): string | undefined; steps(): string[]; up(): string[] | null } = TAILSCALE): Setup {
   const stop = new AbortController(), on = stop.signal;
   const work = async (): Promise<{ ok: boolean; error?: string }> => {
     if (what === 'model') {
@@ -87,15 +110,15 @@ export function runNeed(what: string, onLine: (line: string) => void): Setup {
       return { ok: true };
     }
     const ollama = what === 'ollama', label = ollama ? 'Ollama' : 'Tailscale';
-    if (ollama ? await models() : onTailnet()) return { ok: true };
-    const run = launch(label, ollama ? ollamaSteps() : tailscaleSteps(), {}, true, onLine, async () => ({ ok: true }), DOWNLOAD_MS);
+    if (ollama ? await models() : tail.online()) return { ok: true };
+    const run = launch(label, ollama ? ollamaSteps() : tail.steps(), {}, true, onLine, async () => ({ ok: true }), DOWNLOAD_MS);
     on.addEventListener('abort', () => run.stop());
     const r = await run.done;
     if (!r.ok) return r;
     if (ollama) return await until(async () => !!await models(), 60_000, on) ? { ok: true } : { ok: false, error: 'Ollama is installed but did not start. Open it once, then try again' };
-    if (!tailscaleApp()) return { ok: false, error: 'Tailscale was not installed' };
-    onLine('Log in to Tailscale in the window that opened');
-    return await until(onTailnet, 10 * 60_000, on) ? { ok: true } : { ok: false, error: 'Tailscale is installed, but this computer is not logged in to it yet' };
+    if (!tail.app()) return { ok: false, error: 'Tailscale was not installed' };
+    onLine('Connecting to Tailscale. If it asks you to log in, do that');
+    return connectTailscale(tail.up(), tail.online, onLine, on);
   };
   if (!['ollama', 'model', 'tailscale'].includes(what)) return { done: Promise.resolve({ ok: false, error: 'unknown setup step' }), stop() {} };
   return { done: work().catch(e => ({ ok: false, error: e.message })).then(r => on.aborted ? { ok: false, error: 'cancelled' } : r), stop: () => stop.abort() };

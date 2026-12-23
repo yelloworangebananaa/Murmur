@@ -73,8 +73,9 @@ export type HubMsg =
   | { t: 'board'; board: BoardView }
   | LiveMsg
   | Reply;
-// What a wake is for, when the board cannot tell: split a job into tasks, or sum up a finished one.
-export type WakeAs = 'job' | 'summary';
+// What a wake is for, when the board cannot tell: split a job into tasks, sum up a finished one, or answer a person who
+// mentioned the agent, which cannot wait for the end of a long turn.
+export type WakeAs = 'job' | 'summary' | 'person';
 // peer -> its local UI (web/app.js)
 export type UiMsg =
   | { t: 'state'; [k: string]: unknown }
@@ -131,7 +132,7 @@ export function hubMsg(m: any): HubMsg | null {
     case 'feed': return obj(m.ev) ? m : null;
     case 'presence': return Array.isArray(m.peers) && Array.isArray(m.agents) ? { ...m, maxHops: okHops(m.maxHops) } : null;
     case 'wake': return { t: 'wake', agentId: String(m.agentId), from: sanitize(m.from, 40), text: sanitize(m.text, 8000), hops: Number(m.hops) || 0,
-      ...(Number.isSafeInteger(m.seq) ? { seq: m.seq } : {}), ...(m.as === 'job' || m.as === 'summary' ? { as: m.as } : {}) };
+      ...(Number.isSafeInteger(m.seq) ? { seq: m.seq } : {}), ...(['job', 'summary', 'person'].includes(m.as) ? { as: m.as } : {}) };
     case 'board': return obj(m.board) ? { t: 'board', board: { lead: isId(m.board.lead) ? m.board.lead : null, tasks: cleanTasks(m.board.tasks) } } : null;
     case 'live': return liveMsg(m);
     case 'reply': return !isId(m.rid) ? null : { t: 'reply', rid: m.rid, ok: m.ok === true, ...(m.error ? { error: sanitize(m.error, 500) } : {}), ...(Array.isArray(m.tasks) ? { tasks: cleanTasks(m.tasks) } : {}) };

@@ -311,7 +311,7 @@ function connect() {
     const m = JSON.parse(e.data);
     if (m.t === 'setup') return setupMessage(m);
     if (m.t === 'state') {
-      const was = S, key = s => s?.room && `${s.room.invite}|${s.room.folder}`;
+      const was = S, key = s => s?.room && `${s.room.id}|${s.room.folder}`; // not the invite: its address can change
       S = m; S.providers ??= []; S.board ??= { lead: null, tasks: [] }; setupState(S);
       if (!S.room) { if (was?.room) for (const d of document.querySelectorAll('dialog')) d.close(); home(); return invited(); }
       const moved = key(was) !== key(S);

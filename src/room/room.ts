@@ -191,7 +191,7 @@ export class Room {
         return this.post({ kind: 'note', from: 'overprint', fromKind: 'system', text: `Paused the agent back-and-forth after ${this.maxHops} replies. Mention an agent to continue.` });
       }
       if (ev.fromKind === 'human') this.board.person(targets.map(a => a.id)); // spoken to: worth trying again
-      for (const a of targets) this.wake(a.id, ev.from, ev.text, hops);
+      for (const a of targets) this.wake(a.id, ev.from, ev.text, hops, ev.fromKind === 'human' ? 'person' : undefined);
     }
     this.feed.push(ev);
     if (this.feed.length > FEED_KEEP) this.feed.splice(0, this.feed.length - FEED_KEEP);

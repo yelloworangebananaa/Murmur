@@ -41,6 +41,44 @@ test('crew: messages queued during a turn run together as the next turn, at the 
   crew.wake('nobody', { from: 'x', text: 'y', hops: 0 });
 });
 
+test('crew: a person who mentions a working agent interrupts it; it answers first, then goes on with what it was doing', async () => {
+  const s = boardSetup();
+  s.crew.wake('a1', { from: 'gio', text: 'build the shop', hops: 0, as: 'job' });
+  s.crew.wake('a1', { from: 'Bob', text: '@Ann which port?', hops: 1 });
+  assert.equal(s.turns[0].stopped, false); // another agent waits its turn
+  s.crew.wake('a1', { from: 'sam', text: '@Ann what are you doing?', hops: 0, as: 'person' });
+  s.crew.wake('a1', { from: 'sam', text: '@Ann hello?', hops: 0, as: 'person' });
+  assert.equal(s.turns[0].stopped, true);
+  assert.deepEqual(s.sent.filter(m => m.t === 'feed').map(m => [m.kind, m.text]), [['tool', 'Paused to answer sam']]); // once
+  await tick();
+  assert.equal(s.turns.length, 2);
+  const p: string = s.turns[1].prompt;
+  assert.match(p, /You were in the middle of this[^\n]*\n\[gio\] build the shop\n/);
+  assert.match(p, /YOU LEAD THIS JOB/); // what it was doing is not lost
+  assert.match(p, /sam wrote to you while you were working\. Answer that first/);
+  assert.match(p, /\[Bob\] @Ann which port\?\n\[sam\] @Ann what are you doing\?\n\[sam\] @Ann hello\?$/);
+  assert.ok(!s.status().some(([x]) => x === 'idle')); // the board must not think the work is over
+  await s.turns[1].end();
+  assert.equal(s.turns.length, 2);
+  // Stop wins over an answer that is still on its way.
+  s.crew.wake('a1', { from: 'gio', text: 'go', hops: 0, as: 'person' });
+  s.crew.wake('a1', { from: 'gio', text: 'and?', hops: 0, as: 'person' });
+  s.crew.stop('a1'); await tick();
+  assert.deepEqual([s.turns.length, s.crew.list()[0].status], [3, 'stopped']);
+});
+
+test('crew: a mention while a finished turn waits for the board does not run that turn again', async () => {
+  const s = boardSetup('gemini'); let land!: (r: any) => void;
+  s.wait(new Promise(r => { land = r; }));
+  s.crew.wake('a1', { from: 'gio', text: 'build the shop', hops: 0, as: 'job' });
+  s.turns[0].onOut('agent', 'TASK: one');
+  await s.turns[0].end();
+  s.crew.wake('a1', { from: 'gio', text: '@Ann hi', hops: 0, as: 'person' });
+  land({ ok: true }); await tick(); await tick();
+  assert.equal(s.turns.length, 2);
+  assert.doesNotMatch(s.turns[1].prompt, /YOU LEAD|in the middle of this/);
+});
+
 test('crew: PLAN/CLAIM lines become status, cleared after the turn', async () => {
   const { crew, turns, sent } = setup();
   crew.wake('a1', { from: 'gio', text: 'go', hops: 0 });

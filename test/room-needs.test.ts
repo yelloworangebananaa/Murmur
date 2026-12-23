@@ -2,6 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { isTailscale, modelFor, needs, ollamaSteps, pullModel, runNeed, tailscaleSteps } from '../src/room/needs.ts';
 
 test('the model fits the memory of the computer', () => {
@@ -26,6 +29,31 @@ test('needs reports this computer without installing anything', async () => {
   const n = await needs();
   assert.equal(n.os, process.platform); assert.ok(n.ram > 0 && n.model.gb > 0);
   assert.deepEqual(await runNeed('rm', () => {}).done, { ok: false, error: 'unknown setup step' });
+});
+
+// A stand-in for Tailscale: the installer step, then a command that fails while the service starts, and after that logs in.
+const fake = (dir: string, up: string) => {
+  const node = (js: string) => [process.execPath, '-e', `const fs = require('fs'), log = ${JSON.stringify(join(dir, 'log'))}; ${js}`];
+  return { online: () => existsSync(join(dir, 'log.on')), app: () => 'Tailscale', steps: () => node(`fs.appendFileSync(log, 'open ')`), up: () => node(up) };
+};
+test('the Tailscale step opens the app, then connects, and keeps trying while the service starts', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'overprint-needs-')), lines: string[] = [];
+  const up = `const first = !fs.readFileSync(log, 'utf8').includes('up'); fs.appendFileSync(log, 'up' + process.env.TAILSCALE_BE_CLI + ' ');
+    if (first) { console.error('failed to connect to local Tailscale service'); process.exit(1); }
+    console.log('To authenticate, visit:'); console.log('https://login.tailscale.com/a/123'); fs.writeFileSync(log + '.on', ''); setTimeout(() => {}, 60000);`;
+  try {
+    assert.deepEqual(await runNeed('tailscale', l => lines.push(l), fake(dir, up)).done, { ok: true });
+    assert.equal(readFileSync(join(dir, 'log'), 'utf8'), 'open up1 up1 ');
+    assert.deepEqual(lines, ['Connecting to Tailscale. If it asks you to log in, do that', 'https://login.tailscale.com/a/123']); // the wizard turns the link into a button
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+test('the Tailscale step can be skipped while it waits', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'overprint-needs-'));
+  try {
+    const run = runNeed('tailscale', () => {}, fake(dir, 'setTimeout(() => {}, 60000)'));
+    setTimeout(() => run.stop(), 1500);
+    assert.deepEqual(await run.done, { ok: false, error: 'cancelled' });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('the model download shows progress, sets the context size, and passes errors on', async () => {
