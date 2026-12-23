@@ -140,9 +140,9 @@ export async function createPeer(o: { home: string; port?: number; hubPort?: num
       const { token, close } = mcp.open(call);
       return { call, close, mcp: { url: `${url()}/mcp`, tokenEnv: MCP_TOKEN_ENV, token } };
     } });
-  function openFolder(folder: string) {
+  function openFolder(folder: string, id: string) {
     disk?.close();
-    const d = disk = fsDisk(folder);
+    const d = disk = fsDisk(folder, id);
     root = d.root;
     const s = sync = folderSync(d, { send: toHub, emit: toUi, who: () => ({ agent: crew.busy(), name: conf.name, color: myColor }) });
     d.watch(paths => { void s.local(paths); });
@@ -194,7 +194,7 @@ export async function createPeer(o: { home: string; port?: number; hubPort?: num
   async function enter(room: NonNullable<Conf['room']>, name: string) {
     leave();
     conf.name = sanitize(name, 32) || 'guest'; conf.room = room; saveConf();
-    openFolder(room.folder);
+    openFolder(room.folder, room.roomId);
     inRoom = true;
     crew.load(conf.agents);
     connect();

@@ -1,8 +1,8 @@
 // Live folder sync, this computer's side. Owns `known` (path -> hash both we and the hub agree on; a disk hash that
 // differs from it is a local edit) and decides, per path, between what the room has, what is on disk and what we last
 // agreed on. Disk access goes through a Disk adapter: fsDisk() for a real folder, memDisk() for tests.
-import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync, lstatSync, readdirSync, unlinkSync, renameSync, rmSync, realpathSync, watch } from 'node:fs';
-import { join, dirname, resolve, sep } from 'node:path';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync, lstatSync, readdirSync, renameSync, rmSync, realpathSync, watch } from 'node:fs';
+import { basename, join, dirname, resolve, sep } from 'node:path';
 import { execFile } from 'node:child_process';
 import { newId, sha256, safeRelPath } from '../shared.ts';
 import { blockedPath, MAX_FILE } from './room.ts';
@@ -43,7 +43,7 @@ export function folderSync(disk: Disk, o: { send(m: Extract<PeerMsg, { t: 'file'
     for (const p of new Set([...remote.keys(), ...local, ...known.keys()])) {
       const r = remote.get(p), buf = local.has(p) ? disk.read(p) : null, d = buf && sha256(buf), k = known.get(p);
       if (r && d === r.hash) known.set(p, r.hash); // same everywhere
-      else if (r && (k === undefined || d === k)) { disk.write(p, Buffer.from(r.b64, 'base64')); known.set(p, r.hash); } // room changed it, or new to us: take it
+      else if (r && (k === undefined || d === k)) { if (buf && d !== k) disk.write(p, null); disk.write(p, Buffer.from(r.b64, 'base64')); known.set(p, r.hash); } // room changed it, or new to us: take it (a different file of ours goes to the trash first)
       // Edited or deleted here while offline: send it (the hub merges against k).
       // ponytail: an offline delete wins over a teammate's edit made meanwhile (r != k); restore r instead if that bites.
       else if (r) push(p, buf);
@@ -78,13 +78,14 @@ export function folderSync(disk: Disk, o: { send(m: Extract<PeerMsg, { t: 'file'
 
 // ---------------- adapters ----------------
 // A real folder. Watches it and reports changed paths (debounced); keeps `known` in .murmur/known.json.
-export function fsDisk(folder: string) {
+// `known` belongs to one room: read in another room it would say that everything the new room lacks was deleted there.
+export function fsDisk(folder: string, room: string) {
   const root = resolve(folder);
   mkdirSync(root, { recursive: true });
   const rootReal = realpathSync(root), knownFile = join(root, '.murmur', 'known.json');
   let known = new Map<string, string>(), knownT: NodeJS.Timeout | undefined, flushT: NodeJS.Timeout | undefined, watcher: ReturnType<typeof watch> | null = null;
-  try { known = new Map(Object.entries(JSON.parse(readFileSync(knownFile, 'utf8')))); } catch {}
-  const writeKnown = () => { clearTimeout(knownT); knownT = undefined; try { mkdirSync(dirname(knownFile), { recursive: true }); writeFileSync(knownFile, JSON.stringify(Object.fromEntries(known))); } catch {} };
+  try { const k = JSON.parse(readFileSync(knownFile, 'utf8')); if (k.room === room) known = new Map(Object.entries(k.files)); } catch {}
+  const writeKnown = () => { clearTimeout(knownT); knownT = undefined; try { mkdirSync(dirname(knownFile), { recursive: true }); writeFileSync(knownFile, JSON.stringify({ room, files: Object.fromEntries(known) })); } catch {} };
   try {
     const ex = join(root, '.git', 'info', 'exclude');
     if (statSync(join(root, '.git')).isDirectory() && !(existsSync(ex) && readFileSync(ex, 'utf8').split('\n').includes('.murmur/'))) { mkdirSync(dirname(ex), { recursive: true }); writeFileSync(ex, (existsSync(ex) ? readFileSync(ex, 'utf8') : '') + '\n.murmur/\n'); }
@@ -125,7 +126,13 @@ export function fsDisk(folder: string) {
       const abs = join(root, p);
       try {
         if (!inside(abs)) return false;
-        if (buf === null) { try { unlinkSync(abs); } catch {} return true; }
+        if (buf === null) { // what the room takes away stays on this computer, newest copy per path
+          for (const name of [p, `${newId()}-${basename(p)}`]) { // the second when an old "a" is in the way of "a/b"
+            const kept = join(root, '.murmur', 'trash', name);
+            try { mkdirSync(dirname(kept), { recursive: true }); renameSync(abs, kept); return true; } catch {}
+          }
+          return !existsSync(abs);
+        }
         mkdirSync(dirname(abs), { recursive: true });
         const tmp = join(dirname(abs), `.murmur-tmp-${newId()}`);
         writeFileSync(tmp, buf);

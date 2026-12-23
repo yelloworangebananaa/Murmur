@@ -14,7 +14,7 @@ const until = async (what, fn, ms = 60_000) => {
 };
 // On macOS and Linux: the bare environment an app gets from Finder or a desktop menu.
 const env = WIN ? { ...process.env, MURMUR_HOME: home } : { HOME: homedir(), PATH: '/usr/bin:/bin:/usr/sbin:/sbin', TMPDIR: tmpdir(), MURMUR_HOME: home,
-  ...Object.fromEntries(['DISPLAY', 'XAUTHORITY', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS'].filter(k => process.env[k]).map(k => [k, process.env[k]])) };
+  ...Object.fromEntries(['USER', 'LOGNAME', 'SHELL', 'DISPLAY', 'XAUTHORITY', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS'].filter(k => process.env[k]).map(k => [k, process.env[k]])) };
 const app = spawn(resolve(program), ['--remote-debugging-port=0', '--use-mock-keychain'], { env, stdio: 'inherit' });
 let code; app.on('exit', (c, sig) => { code = sig ?? c; }); app.on('error', e => { code = e.message; });
 try {

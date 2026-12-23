@@ -1,7 +1,7 @@
 // The team end to end: two computers, fake agents, one job. Plus the local API around the board, API agents and setup.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, readdirSync, existsSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, readdirSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createServer, get } from 'node:http';
@@ -254,4 +254,30 @@ test('an API agent splits, builds and sums up a job with a saved key', async () 
     assert.deepEqual([...auth], [`Bearer ${KEY}`]);
     for (const f of readdirSync(home, { recursive: true, withFileTypes: true })) if (f.isFile()) assert.ok(!readFileSync(join(f.parentPath, f.name)).includes(KEY), `${f.name} has the key in plain text`);
   } finally { await A.close(); model.closeAllConnections(); model.close(); }
+});
+
+// Known files belong to a room. A new room that starts empty must not look like "everybody deleted everything".
+test('a folder used for a second room keeps its files; what a room deletes or replaces goes to the trash', async () => {
+  const A = await host({}), B = await host({}), fa = tmp(), fb = tmp();
+  const rd = (dir: string, f: string) => { try { return readFileSync(join(dir, f), 'utf8'); } catch { return null; } };
+  writeFileSync(join(fa, 'app.js'), 'mine');
+  writeFileSync(join(fb, 'app.js'), 'theirs, never shared');
+  try {
+    await A.api.create({ name: 'gio', room: 'one', folder: fa });
+    await until('shared', () => A.state().files.includes('app.js'));
+    await A.api.leave({});
+    assert.ok(rd(fa, '.murmur/known.json')?.includes('app.js'));
+    await A.api.create({ name: 'gio', room: 'two', folder: fa });
+    await until('connected', () => A.state().room?.connected);
+    await until('shared again', () => A.state().files.includes('app.js'));
+    assert.equal(rd(fa, 'app.js'), 'mine');
+    // A friend joins with a folder that already has a different app.js: the room's copy wins, theirs is kept aside.
+    await B.api.join({ name: 'mina', link: A.state().room!.invite, folder: fb });
+    await until('friend has it', () => rd(fb, 'app.js') === 'mine');
+    assert.equal(rd(fb, '.murmur/trash/app.js'), 'theirs, never shared');
+    // A deletes it: it disappears at B too, and stays in B's trash.
+    rmSync(join(fa, 'app.js'));
+    await until('deleted at the friend', () => rd(fb, 'app.js') === null);
+    assert.equal(rd(fb, '.murmur/trash/app.js'), 'mine');
+  } finally { await B.close(); await A.close(); }
 });

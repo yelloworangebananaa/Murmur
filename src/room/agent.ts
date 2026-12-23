@@ -104,9 +104,11 @@ const toolLine = (name: string, i: any) => {
 };
 
 // What one JSON line means for the feed. `note` is kept only as the reason if the turn fails.
+// Nobody here has a terminal open, so "run /login" helps no one.
+const plain = (text: string) => /not logged in|please run \/login/i.test(text) ? 'It is not logged in. On the computer that runs it, open Agents and models and log in, then try again.' : text;
 type Step = { sid?: string; out: [kind: 'agent' | 'tool' | 'error', text: string][]; note?: string };
 const claudeStep = (j: any): Step => ({ sid: sessionOf(j), out: parseLine(j).flatMap((e): Step['out'] =>
-  e.k === 'assistant.message' && e.text.trim() ? [['agent', e.text.trim()]]
+  e.k === 'assistant.message' && e.text.trim() && j.message?.model !== '<synthetic>' ? [['agent', e.text.trim()]] // synthetic: claude's own error text, which the result line repeats
   : e.k === 'tool.start' ? [['tool', toolLine(e.name, e.input)]]
   : e.k === 'turn.end' && e.isError ? [['error', e.text || 'turn failed']] : []) });
 
@@ -151,6 +153,7 @@ export function runTurn(o: Omit<Launch, 'extra'> & { extra?: string[]; prompt: s
     const flags = [...(o.extra ?? []).map(x => (mcpFile ? x.replace('{mcpfile}', () => mcpFile) : x)), ...(resume ? (claude ? ['--resume', resume] : ['resume', resume]) : [])];
     return [words[0], ...base.toSpliced(base.at(-1) === '-' ? base.length - 1 : base.length, 0, ...flags)];
   };
+  const say: Out = (kind, text) => o.onOut(kind, kind === 'error' ? plain(text) : text);
   const env = { ...process.env, ...o.env, NO_COLOR: '1', FORCE_COLOR: '0' };
   let child: Child | undefined, stopped = false;
   const stop = async () => { stopped = true; await child?.kill(); };
@@ -158,27 +161,27 @@ export function runTurn(o: Omit<Launch, 'extra'> & { extra?: string[]; prompt: s
   async function attempt(resume?: string): Promise<void> {
     let buf = '', errTail = '', note = '', flushT: NodeJS.Timeout | undefined, failed = false, started = false, gone = false;
     const held: string[] = [], seen = new Set<string>();
-    const flush = () => { clearTimeout(flushT); flushT = undefined; const t = buf.replace(ANSI, '').trim(); buf = ''; if (t) o.onOut('agent', t); };
+    const flush = () => { clearTimeout(flushT); flushT = undefined; const t = buf.replace(ANSI, '').trim(); buf = ''; if (t) say('agent', t); };
     const json = jsonLines(j => {
       const s = claude ? claudeStep(j) : codexStep(j, seen);
       if (s.sid) { started = true; o.onSession?.(s.sid); }
       if (s.note) note = s.note;
       for (const [kind, text] of s.out) {
         if (kind === 'error') failed = true;
-        if (kind === 'error' && resume && !started) held.push(text); else o.onOut(kind, text);
+        if (kind === 'error' && resume && !started) held.push(text); else say(kind, text);
       }
     });
     child = spawnChild(argv(resume), { cwd: o.cwd, env }, {
       out: c => { if (claude || codex) json.push(c); else { buf += c; flushT ??= setTimeout(flush, 800); } },
       err: c => { errTail = (errTail + c).slice(-1500); },
-      error: e => { failed = true; o.onOut('error', `could not start "${words[0]}": ${e.message}. Is it installed and logged in?`); },
+      error: e => { failed = true; say('error', `could not start "${words[0]}": ${e.message}. Is it installed and logged in?`); },
       close: code => {
         json.end(); flush();
         // The CLI quit before it opened the old session: it is gone (deleted, or from another computer). Start a new one.
         if ((gone = !!resume && !!code && !started && !stopped)) return;
-        for (const t of held) o.onOut('error', t);
+        for (const t of held) say('error', t);
         const why = note || errTail.replace(ANSI, '').trim();
-        if (code && !failed && !stopped) o.onOut('error', `${words[0]} exited with code ${code}${why ? `: ${why}` : ''}`);
+        if (code && !failed && !stopped) say('error', `${words[0]} exited with code ${code}${why ? `: ${why}` : ''}`);
       },
     });
     child.end(viaStdin ? o.prompt : undefined);
@@ -186,7 +189,7 @@ export function runTurn(o: Omit<Launch, 'extra'> & { extra?: string[]; prompt: s
     if (gone && !stopped) return attempt();
   }
   // Kills the whole process tree: the CLI may have spawned tools of its own.
-  const t = setTimeout(() => { o.onOut('error', `stopped after ${TURN_MS / 60_000} minutes`); stop(); }, TURN_MS); t.unref();
+  const t = setTimeout(() => { say('error', `stopped after ${TURN_MS / 60_000} minutes`); stop(); }, TURN_MS); t.unref();
   const done = attempt((claude || codex) && okSession(o.resume) ? o.resume : undefined).finally(() => {
     clearTimeout(t);
     if (needFile) rmSync(abs, { force: true });

@@ -79,3 +79,11 @@ test('mcp config reaches claude as a private file that is gone after the turn', 
   assert.equal(body, '{"x":1}');
   assert.equal(existsSync(file), false);
 });
+
+test('a logged-out CLI says where to log in inside the app, once', async () => {
+  const claude = await play('--output-format stream-json', `
+    console.log(JSON.stringify({ type: 'assistant', session_id: '${SID}', message: { model: '<synthetic>', content: [{ type: 'text', text: 'Not logged in · Please run /login' }] } }));
+    console.log(JSON.stringify({ type: 'result', is_error: true, session_id: '${SID}', result: 'Not logged in · Please run /login' })); process.exitCode = 1;`);
+  const codex = await play('exec --json -', "console.error('Error: Not logged in. Run `codex login` or set CODEX_API_KEY.'); process.exitCode = 1;");
+  for (const { feed } of [claude, codex]) { assert.equal(feed.length, 1); assert.equal(feed[0][0], 'error'); assert.match(feed[0][1], /open Agents and models and log in/); }
+});

@@ -62,6 +62,8 @@ Every save in the folder reaches everyone within about a second. If two people c
 
 **Never shared:** `.git`, `node_modules`, `.env` files, keys, everything in `.gitignore`, and agent settings such as `.claude/` or `.mcp.json`, because those can run commands.
 
+**Deleted files:** when someone in the room deletes a file, or the room's copy replaces a different file you already had, your last copy moves to `.murmur/trash` in your project folder.
+
 **The invite link is the secret.** Anyone who has it can edit the files and talk to your agents, so send it only to people you trust. Room traffic is encrypted with AES-256-GCM, and the key inside the link is never sent over the network. Do not open the room's port to the internet; use Tailscale instead.
 
 **Your agents can be asked to do things by your friends.** By default they can edit project files but cannot run commands. Codex can run commands, but only inside the project folder and with no internet. **Full access** removes these limits for one agent: it can then run any command on your computer without asking. Use it only with people you trust.

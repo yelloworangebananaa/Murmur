@@ -96,7 +96,7 @@ test('sync fs adapter: no symlinks out, no huge files, .gitignore respected', as
   writeFileSync(join(root, '.gitignore'), 'ignored.txt\n');
   mkdirSync(join(root, 'node_modules')); writeFileSync(join(root, 'node_modules', 'x'), 'x');
   execFileSync('git', ['init', '-q'], { cwd: root });
-  const d = fsDisk(root);
+  const d = fsDisk(root, 'r1');
   try {
     assert.equal(d.read('link'), null);
     assert.equal(d.read('linkdir/secret'), null);
@@ -111,5 +111,6 @@ test('sync fs adapter: no symlinks out, no huge files, .gitignore respected', as
     assert.match(readFileSync(join(root, '.git', 'info', 'exclude'), 'utf8'), /\.murmur\//);
     d.saveKnown(new Map([['ok.txt', 'h']]));
   } finally { d.close(); }
-  assert.deepEqual(fsDisk(root).known(), new Map([['ok.txt', 'h']]));
+  assert.deepEqual(fsDisk(root, 'r1').known(), new Map([['ok.txt', 'h']]));
+  assert.deepEqual(fsDisk(root, 'r2').known(), new Map()); // another room agreed on nothing yet
 });
