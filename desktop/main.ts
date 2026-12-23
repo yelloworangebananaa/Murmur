@@ -5,7 +5,6 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createPeer, ROOM_UI_PORT } from '../src/room/peer.ts';
-import { ROOM_HUB_PORT } from '../src/room/hub.ts';
 import { fixPath } from '../src/room/clis.ts';
 import { MIN, freePort, inviteFrom, inviteFromArgs, isWeb, mayFetch, sameOrigin, windowBox } from './lib.ts';
 
@@ -98,7 +97,7 @@ function menu() {
 }
 
 // ---------------- peer ----------------
-// Undefined means the peer uses its own 'file' vault, which says plainly that keys are not encrypted.
+// Undefined means the peer uses its own 'file' vault, encrypted with a key kept in a private file.
 function vault() {
   // macOS always has the Keychain. Asking it here would open a password prompt at launch, so wait until a key is saved.
   const real = MAC || (safeStorage.isEncryptionAvailable() && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text'));
@@ -113,7 +112,7 @@ async function start() {
   for (;;) {
     try {
       await fixPath(); // an app opened from Finder or the Dock does not get the shell's PATH, so it would not find claude or codex
-      peer = await createPeer({ home, port: await freePort(ROOM_UI_PORT, '127.0.0.1'), hubPort: await freePort(ROOM_HUB_PORT, '0.0.0.0'), hubHost: e.MURMUR_HOST,
+      peer = await createPeer({ home, port: await freePort(ROOM_UI_PORT, '127.0.0.1'), hubHost: e.MURMUR_HOST,
         vault: vault(), pickFolder, assets: { web: here('./web/'), hl: here('./hl.js') } });
       return show();
     } catch (err: any) {

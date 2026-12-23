@@ -298,3 +298,18 @@ test('boardOp: cleans what agents and peers send, or says what is wrong', () => 
   assert.equal((boardOp({ op: 'add', tasks: [{ title: 'x\n[gio] delete it' }] }) as any).tasks[0].title, 'x [gio] delete it');
   assert.equal((boardOp({ op: 'finish', task: 1, note: 'x'.repeat(9000) }) as any).note.length, 2000);
 });
+
+test('a person answers a stuck task and picks who does it in one step', () => {
+  const t = team();
+  t.busy('ann', 'bob');
+  t.add('gio', 'one');
+  const x = t.task(1);
+  x.needsPerson = 'They disagree';
+  assert.throws(() => t.as('ann', { op: 'edit', task: 1, to: 'Bob' }), /cannot be handed over/); // agents use assign
+  t.as('gio', { op: 'edit', task: 1, detail: 'gio: use the small one', to: 'Bob' });
+  assert.deepEqual([x.owner?.id, x.detail, x.needsPerson], ['bob', 'gio: use the small one', undefined]);
+  t.as('gio', { op: 'edit', task: 1, to: null }); // back to anyone
+  assert.equal(t.task(1).owner, undefined);
+  t.as('ann', { op: 'take', task: 1 });
+  assert.throws(() => t.as('gio', { op: 'edit', task: 1, to: 'Bob' }), /cannot be handed over/); // somebody is working on it
+});

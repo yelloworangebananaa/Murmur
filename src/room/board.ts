@@ -15,7 +15,7 @@ export type BoardOp =
   | { op: 'assign'; task: number; to: string | null }
   | { op: 'finish'; task: number; note?: string }
   | { op: 'review'; task: number; verdict: 'approve' | 'changes'; note: string }
-  | { op: 'edit'; task: number; title?: string; detail?: string; paths?: string[] }
+  | { op: 'edit'; task: number; title?: string; detail?: string; paths?: string[]; to?: string | null } // to: people only, hands over in the same step
   | { op: 'reopen' | 'remove'; task: number }
   | { op: 'clear' };
 // idle: no turn is running and none is on its way. stopped: its owner pressed stop, so only a person gives it work.
@@ -61,7 +61,7 @@ export function boardOp(m: any): BoardOp {
     case 'edit': {
       const title = m.title === undefined ? undefined : line(m.title, 200);
       if (title === '') throw new Error('every task needs a title');
-      return { op: 'edit', task: int(m.task), ...(title ? { title } : {}), ...(m.detail === undefined ? {} : { detail: text(m.detail, 4000) }), ...(m.paths === undefined ? {} : { paths: paths(m.paths) }) };
+      return { op: 'edit', task: int(m.task), ...(m.to === undefined ? {} : { to: m.to === null ? null : text(m.to, 64) }), ...(title ? { title } : {}), ...(m.detail === undefined ? {} : { detail: text(m.detail, 4000) }), ...(m.paths === undefined ? {} : { paths: paths(m.paths) }) };
     }
     case 'clear': return { op: 'clear' };
   }
@@ -173,7 +173,7 @@ export class Board {
           }
         } else {
           t.needsPerson = undefined; this.handoffs.delete(t.n);
-          if (to) { this.drops.delete(to.id); if (to.stopped) { to.stopped = false; to.idle = true; } }
+          if (to) this.restart(to);
         }
         t.status = 'todo'; t.owner = to && { id: to.id, name: to.name }; t.at = Date.now();
         return [t];
@@ -206,10 +206,13 @@ export class Board {
       }
       case 'edit': {
         if (t.status === 'done') throw new Error(`#${t.n} is done; reopen it first`);
+        const to = op.to ? this.find(op.to) : undefined;
+        if (op.to !== undefined && (!by.person || t.status !== 'todo')) throw new Error(`#${t.n} cannot be handed over this way`);
         const other = op.paths && t.status === 'doing' && this.blocked({ ...t, paths: op.paths }, t.owner!.id);
         if (other) throw new Error(other);
         Object.assign(t, op.title && { title: op.title }, op.detail !== undefined && { detail: op.detail }, op.paths && { paths: op.paths }, { at: Date.now() });
         if (by.person && t.needsPerson && t.status === 'todo') this.retry(t);
+        if (op.to !== undefined) { t.owner = to && { id: to.id, name: to.name }; if (to) this.restart(to); }
         return [t];
       }
       case 'reopen':
@@ -273,6 +276,8 @@ export class Board {
   }
   private wake(m: Mate, text: string, as?: Wake['as']) { m.idle = false; this.wakes.push({ agentId: m.id, text, ...(as ? { as } : {}) }); }
   private stuck(t: Task, why: string) { t.needsPerson = why; t.at = Date.now(); this.changed = true; this.notes.push(`#${t.n} ${t.title} needs a person: ${why}.`); }
+  // A person gave this agent work, so it gets a fresh start.
+  private restart(m: Mate) { this.drops.delete(m.id); if (m.stopped) { m.stopped = false; m.idle = true; } }
   // A person said to try again: earlier failures no longer count, or a lone agent would never get the task back.
   private retry(t: Task) { t.needsPerson = undefined; this.handoffs.delete(t.n); this.drops.clear(); }
   private free(t: Task, why?: string) { t.status = 'todo'; t.owner = undefined; t.at = Date.now(); this.changed = true; if (why) this.stuck(t, why); }

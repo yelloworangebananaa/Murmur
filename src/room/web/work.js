@@ -39,16 +39,16 @@ function row(t) {
   } }, mark(t), el('span', { className: 't-main' }, el('span', { className: 't-title', textContent: t.title }), el('span', { className: 't-sub', textContent: sub(t) })),
     el('span', { className: 't-state', textContent: t.needsPerson ? 'Needs you' : STATUS[t.status] }), el('span', { className: 't-n', textContent: `#${t.n}` }));
 
-  const who = el('select', { 'aria-label': `Who does task ${t.n}`, onchange: () => act({ op: 'assign', task: t.n, to: who.value || null }) },
+  const stuck = t.needsPerson && t.status === 'todo';
+  const who = el('select', { 'aria-label': `Who does task ${t.n}`, onchange: () => !stuck && act({ op: 'assign', task: t.n, to: who.value || null }) },
     el('option', { value: '', textContent: 'Anyone' }), ...t.people.map(a => el('option', { value: a, textContent: a })));
   who.value = t.owner && t.people.includes(t.owner.name) ? t.owner.name : '';
   const btn = (text, op, cls = '') => el('button', { type: 'button', className: cls, textContent: text, onclick: () => act(op) });
   const note = el('textarea', { rows: 2, placeholder: t.needsPerson && t.status === 'todo' ? 'Tell the team what to do' : 'What should change?', 'aria-label': t.needsPerson && t.status === 'todo' ? 'Tell the team what to do' : 'What should change', value: drafts.get(t.id) ?? '', oninput: () => drafts.set(t.id, note.value) });
-  // An answer goes into the task itself, so whoever picks it up next reads it.
-  const stuck = t.needsPerson && t.status === 'todo';
+  // An answer goes into the task itself, with who does it, so that agent cannot start without it.
   const answer = async () => {
     const text = note.value.trim();
-    if (await act(text ? { op: 'edit', task: t.n, detail: `${t.detail.slice(0, Math.max(0, 3900 - text.length))}\n\n${S.me.name}: ${text}`.trim() } : { op: 'reopen', task: t.n })) drafts.delete(t.id);
+    if (await act({ op: 'edit', task: t.n, to: who.value || null, ...(text ? { detail: `${t.detail.slice(0, Math.max(0, 3900 - text.length))}\n\n${S.me.name}: ${text}`.trim() } : {}) })) drafts.delete(t.id);
   };
   const review = (verdict, need) => async () => {
     if (need && !note.value.trim()) return note.focus();

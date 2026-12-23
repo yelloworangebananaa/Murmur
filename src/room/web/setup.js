@@ -125,9 +125,9 @@ export function agentSettings(a) {
 
 // ---------------- agents and models ----------------
 // One install or login runs at a time. Its state lives here, so closing the dialog does not lose it.
-let running = null, last = '', page = '', onSetup = null;
+let running = null, step = '', last = '', page = '', onSetup = null;
 export function setupMessage(m) {
-  if (m.line) { last = m.line; page = /https:\/\/[^\s"'<>]+/.exec(m.line)?.[0] ?? page; }
+  if (m.line) { last = m.line; if (step === 'login') page = /https:\/\/[^\s"'<>]+/.exec(m.line)?.[0] ?? page; }
   if (m.done) { running = null; page = ''; last = m.ok ? '' : sentence(m.error || 'That did not finish'); }
   if (onSetup) onSetup(m); else if (m.done) { const c = clis?.find(x => x.cli === m.cli)?.label ?? 'The agent'; toast(m.ok ? `${c} is ready.` : last, !m.ok); last = ''; loadClis().then(() => document.dispatchEvent(new CustomEvent('clis'))); }
 }
@@ -141,12 +141,12 @@ export function connections({ add: addNow = false, back = false } = {}) { // bac
     onSetup = m => {
       drawLine();
       if (!m.done) return;
-      if (m.ok && back) { me.close(); return addAgent({ cli: m.cli }); }
-      drawClis();
+      const at = me.isConnected && back && m.ok; // after an install, stay here when Log in is the next step
+      drawClis().then(() => { if (at && me.isConnected && readyClis().some(c => c.cli === m.cli)) { me.close(); addAgent({ cli: m.cli }); } });
     };
     const start = (c, what) => async () => {
       if (what === 'install' && !await ask(`Install ${c.label}?`, `Murmur will download and run the official ${c.label} installer on this computer.`, 'Install')) return;
-      running = c.cli; page = ''; last = what === 'login' ? 'Finish logging in from your browser.' : 'Installing…';
+      running = c.cli; step = what; page = ''; last = what === 'login' ? 'Finish logging in from your browser.' : 'Installing…';
       drawLine(); drawClis(clis);
       if (!await attempt(api('setupCli', { cli: c.cli, what }))) { running = null; last = ''; drawLine(); drawClis(clis); }
     };

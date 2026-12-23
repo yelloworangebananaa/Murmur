@@ -124,6 +124,9 @@ test('B3/B4: session with two lanes on two machines streams live to the browser'
 });
 
 test('B7: agent-to-agent message wakes the peer agent by itself, exactly once', async () => {
+  // The turns before this one must be over, or a late turn.end from them passes for the one we wait for.
+  await until('both lanes idle', async () => (await laneOf(laneA))?.status === 'idle' && (await laneOf(laneB))?.status === 'idle');
+  await sleep(300);
   const before = feed.events.length;
   await alice('POST', `/api/lanes/${laneA}/prompt`, { text: `MCP send_message {"to":"lane:${laneB}","body":"renamed User.id to User.uid"}` });
   // Bob never prompts: his agent gets the message as its next turn and answers it.
