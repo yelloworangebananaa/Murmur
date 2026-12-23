@@ -19,8 +19,9 @@
     "test": "node --test --test-concurrency=1 \"test/**/*.test.ts\"",
     "hub": "node src/hub/main.ts",
     "classic": "node src/app.ts",
-    "app": "node desktop/build.mjs && electron build/app",
-    "dist": "node desktop/build.mjs && electron-builder --config desktop/builder.yml --publish never"
+    "door": "node desktop/door.mjs",
+    "app": "npm run door && node desktop/build.mjs && electron build/app",
+    "dist": "npm run door && node desktop/build.mjs && electron-builder --config desktop/builder.yml --publish never"
   },
   "dependencies": {
     "@highlightjs/cdn-assets": "^11.12.0",

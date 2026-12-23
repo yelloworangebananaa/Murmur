@@ -157,10 +157,10 @@ test('board API: people run every operation, refusals come back as errors, the b
 
 const MISSING = { os: 'darwin', ram: 16, ollama: { installed: false, running: false, canInstall: true }, model: { name: 'm', from: 'm:1', gb: 1, ready: false, url: 'http://127.0.0.1:11434/v1' }, tailscale: { installed: false, connected: false, canInstall: true } };
 
-test('inviting a friend gives the room a web address, and only this computer needs Tailscale', async () => {
+test('inviting a friend gives the room a web address, without touching Tailscale on this computer', async () => {
   const states: any[] = [], order: string[] = [], home = tmp(); let shut = () => {}, closes = 0;
   const parts = { clis: async () => ({ fixPath: async () => {} }), needs: async () => ({ needs: async () => MISSING, runNeed: (id: string) => { order.push(id); return { done: Promise.resolve({ ok: true }), stop() {} }; } }),
-    door: async () => (port: number) => { order.push(port > 0 ? 'door' : 'no port'); const closed = new Promise<void>(r => { shut = r; }); return { done: Promise.resolve({ ok: true, door: { url: 'https://mac.tail1.ts.net', closed, close() { closes++; shut(); } } }), stop() {} }; } };
+    door: async () => (_program: string[], port: number) => { order.push(port > 0 ? 'door' : 'no port'); const closed = new Promise<void>(r => { shut = r; }); return { done: Promise.resolve({ ok: true, door: { url: 'https://mac.tail1.ts.net', closed, close() { closes++; shut(); } } }), stop() {} }; } };
   let A = await host({ home, publicHost: undefined, addresses: () => ['100.64.1.2', '192.168.1.5'], parts });
   const ws = new WebSocket(A.url.replace('http', 'ws') + '/ws', { origin: A.url });
   ws.on('message', d => { const m = JSON.parse(String(d)); if (m.t === 'state' && m.room) states.push(m.room); });
@@ -171,8 +171,8 @@ test('inviting a friend gives the room a web address, and only this computer nee
     assert.deepEqual([first.anywhere, A.state().setup], [false, []]); // only looked
     assert.match(first.link, /^http:\/\/192\.168\.1\.5:/); // a Tailscale address would not work for a friend without it
     assert.equal((await post(A, 'invite', {})).anywhere, false);
-    await until('the room is open', () => A.state().setup.length === 2 && A.state().setup.every((j: any) => j.state === 'done'));
-    assert.deepEqual(order, ['tailscale', 'door']);
+    await until('the room is open', () => A.state().setup.length === 1 && A.state().setup.every((j: any) => j.state === 'done'));
+    assert.deepEqual(order, ['door']);
     const now = await post(A, 'invite', {});
     assert.deepEqual([now.anywhere, now.link.split('/r/')[0]], [true, 'https://mac.tail1.ts.net']);
     assert.equal(now.link.split('/r/')[1], first.link.split('/r/')[1]); // same room, same key
@@ -188,6 +188,32 @@ test('inviting a friend gives the room a web address, and only this computer nee
     await A.api.leave({});
     assert.equal(closes, 1);
   } finally { ws.close(); await A.close(); }
+});
+
+test('a new invite link puts everyone out but the host, and the old one never works again', async () => {
+  const home = tmp(), fa = tmp(), fb = tmp(); let A = await host({ home });
+  const B = await host(), C = await host();
+  try {
+    await A.api.create({ name: 'Ana', room: 'r', folder: fa });
+    const old = A.state().room!.invite;
+    await B.api.join({ name: 'sam', link: old, folder: fb });
+    await until('sam is in', () => B.state().room?.connected && A.state().peers.length === 2);
+    const { link } = await A.api.newLink({}) as any;
+    assert.notEqual(link, old);
+    assert.equal(link.split('#')[0], old.split('#')[0]); // same room
+    await until('sam is out', () => B.state().room!.denied);
+    await until('the host is back', () => A.state().room!.connected && A.state().peers.length === 1);
+    writeFileSync(join(fa, 'after.txt'), 'x');
+    await assert.rejects(async () => B.api.newLink({}), /only the person who hosts/);
+    await B.api.join({ name: 'sam', link, folder: fb });
+    await until('sam is in again', () => existsSync(join(fb, 'after.txt')));
+    await A.close();
+    A = await host({ home });
+    await A.api.rejoin({});
+    await until('the host is in after a restart', () => A.state().room!.connected);
+    await C.api.join({ name: 'eve', link: old.replace(/:\d+/, /:\d+/.exec(A.state().room!.invite)![0]), folder: tmp() });
+    await until('the old link is refused', () => C.state().room!.denied);
+  } finally { for (const p of [A, B, C]) await p.close(); }
 });
 
 test('joining a room on Tailscale sets it up on the friend\'s computer too', async () => {

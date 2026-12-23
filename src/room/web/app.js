@@ -99,16 +99,22 @@ function openFirst(wifi) {
     document.addEventListener('jobs', draw);
     d.addEventListener('close', () => document.removeEventListener('jobs', draw));
     only.hidden = working(doorway);
-    return [el('p', { textContent: 'Overprint gives your room a web address through Tailscale, which is free. If a page asks you to log in or allow it, do that. You do this once, and your friends need only the link.' }), jobList(doorway),
-      el('p', { className: 'help', textContent: 'The address is public and contains this computer’s name in Tailscale. Only people with your invite link can enter.' }), only];
+    return [el('p', { textContent: 'Overprint gives your room a web address through Tailscale, which is free. If a page asks you to log in or allow it, do that. You do this once, and your friends need only the link. If you already use Tailscale, nothing about it changes.' }), jobList(doorway),
+      el('p', { className: 'help', textContent: 'The address is public and has a random name. Only people with your invite link can enter.' }), only];
   });
 }
 function invite(r, copied = true) {
   dialog(copied ? 'Invite link copied' : 'Your room is open to friends', d => [
     el('p', { textContent: `${copied ? 'Send it' : 'Send the invite link'} to your friend. They open Overprint, click Join a room and paste it. ${r.anywhere ? 'It works from anywhere while your Overprint is open.' : 'It only works for friends on the same Wi-Fi as you.'}` }),
     el('p', { className: 'help', textContent: 'Anyone who has the invite link can change the files and talk to your agents.' }),
-    el('div', { className: 'd-row' }, copied ? el('button', { type: 'button', className: 'primary', textContent: 'Done', onclick: () => d.close() })
+    el('div', { className: 'd-row' }, S.room.hosted && el('button', { type: 'button', className: 'quiet', textContent: 'New invite link', onclick: () => { d.close(); newLink(); } }),
+      copied ? el('button', { type: 'button', className: 'primary', textContent: 'Done', onclick: () => d.close() })
       : el('button', { type: 'button', className: 'primary', textContent: 'Copy invite link', onclick: async () => { d.close(); await copy(r.link, 'Copied.'); } }))], 'narrow');
+}
+async function newLink() {
+  if (!await ask('Make a new invite link?', 'The old link stops working, and everyone else leaves the room until you send them the new one. Files they already have stay on their computers.', 'Make a new link', true)) return;
+  const r = await attempt(api('newLink'));
+  if (r && await copy(r.link)) invite(r);
 }
 $('r-setup').onclick = () => connections();
 $('r-leave').onclick = () => leave();

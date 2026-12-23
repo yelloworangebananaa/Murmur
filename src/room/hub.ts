@@ -113,6 +113,13 @@ export async function createRoomHub(o: { dataDir: string; port?: number; host?: 
       rooms.set(r.id, r); save(r);
       return { id: r.id, key: r.key };
     },
+    newKey(roomId: string) {
+      const r = rooms.get(roomId);
+      if (!r) throw new Error('room not found');
+      r.key = newToken(); writeRoom(r); save(r); // at once, so that the old link does not work again after a crash
+      for (const c of wss.clients) c.terminate();
+      return r.key;
+    },
     setMaxHops(roomId: string, n: number | null) {
       const r = rooms.get(roomId);
       if (!r) throw new Error('room not found');

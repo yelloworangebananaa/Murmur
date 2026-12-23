@@ -5,6 +5,7 @@ copyright: Overprint, MIT license
 # File names carry no version, so releases/latest/download/<name> always works; the website links to those.
 directories: { app: build/app, output: dist, buildResources: desktop }
 files: ['**/*', '!**/node_modules/**'] # everything is bundled
+extraResources: [{ from: build/door, to: door }] # the program that makes the room's web address
 npmRebuild: false
 protocols: { name: Overprint invite, schemes: [overprint] }
 electronFuses: # the packaged program is only Overprint, not a general Node or debugger

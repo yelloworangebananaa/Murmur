@@ -1,48 +1,51 @@
-// The way in for friends on other networks. Tailscale Funnel gives this computer a web address that leads to the room's
-// port and nowhere else, so a friend needs only the link: no Tailscale, no account. It is open while a hosted room is open.
+// The way in for friends on other networks: a public https address that leads to the room's port and nowhere else, so a
+// friend needs only the link. The program in door/ makes it, with a Tailscale of its own: this computer's Tailscale, if it
+// has one, is neither needed nor changed. The address is there while a hosted room is open.
 import { Resolver, lookup } from 'node:dns/promises';
+import { existsSync } from 'node:fs';
 import { get } from 'node:https';
 import { homedir } from 'node:os';
 import { sanitize } from '../shared.ts';
-import { WIN, spawnChild } from '../claude.ts';
+import { spawnChild } from '../claude.ts';
 
 export type Door = { url: string; closed: Promise<void>; close(): void };
 type Result = { ok: boolean; error?: string; door?: Door };
-const OPEN_MS = 10 * 60_000, TRY_MS = 3000;
-
-// Runs in the foreground, so the address stops working when Overprint quits. If Overprint crashes its end of stdin closes,
-// and the shell then stops Funnel. ponytail: Windows has no such guard; after a crash the address leads to a closed port.
-const command = (cli: string, port: number) => WIN ? [cli, 'funnel', '--yes', String(port)]
-  : ['sh', '-c', 'exec 3<&0; "$0" funnel --yes "$1" & p=$!; (read _ <&3; kill $p) >/dev/null 2>&1 & wait $p', cli, String(port)];
+const OPEN_MS = 15 * 60_000, TRY_MS = 3000;
 
 // Asks for the page the way a friend's computer does: public DNS, then the public address. The first time, the name and
 // its certificate are still being made.
 async function answers(url: string): Promise<boolean> {
-  const { hostname, port } = new URL(url), dns = new Resolver({ timeout: 2000, tries: 1 });
+  const { hostname } = new URL(url), dns = new Resolver({ timeout: 2000, tries: 1 });
   dns.setServers(['1.1.1.1', '8.8.8.8']);
   const host = await dns.resolve4(hostname).then(a => a[0], async e => ['ENOTFOUND', 'ENODATA'].includes(e.code) ? undefined : (await lookup(hostname, 4)).address).catch(() => undefined); // some networks only allow their own DNS
   if (!host) return false;
   return new Promise(ok => {
-    const r = get({ host, port: port || 443, servername: hostname, headers: { host: hostname }, timeout: 15_000, agent: false }, s => { s.resume(); ok(s.statusCode === 200); });
+    const r = get({ host, port: 443, servername: hostname, headers: { host: hostname }, timeout: 15_000, agent: false }, s => { s.resume(); ok(s.statusCode === 200); });
     r.on('timeout', () => r.destroy()); r.on('error', () => ok(false));
   });
 }
 
-// onLine also gets the page where the owner of the Tailscale account allows Funnel, which is needed once.
-export function openDoor(cli: string, port: number, onLine: (l: string) => void, o = { command, answers, tryMs: TRY_MS }): { done: Promise<Result>; stop(): void } {
-  let text = '', stopped = false, settle!: (r: Result) => void, trying = false;
+// program: the command, to which the port is added. It ends when its input closes, so also when Overprint crashes.
+// onLine also gets the pages where the person logs in to Tailscale and allows Funnel, which is needed once.
+export function openDoor(program: string[], port: number, onLine: (l: string) => void, o = { answers, tryMs: TRY_MS }): { done: Promise<Result>; stop(): void } {
+  if (!existsSync(program[0])) return { done: Promise.resolve({ ok: false, error: 'this copy of Overprint was built without the part that does this. Download the app, or run "npm run door"' }), stop() {} };
+  let rest = '', problem = '', stopped = false, found = false, settle!: (r: Result) => void;
   const done = new Promise<Result>(r => { settle = r; });
-  const child = spawnChild(o.command(cli, port), { cwd: homedir(), env: { ...process.env, TAILSCALE_BE_CLI: '1' } }, { out: read, err: read, error: e => settle({ ok: false, error: e.message }), close() {} });
-  const close = () => { stopped = true; clearTimeout(late); void child.kill(); };
-  const late = setTimeout(() => { settle({ ok: false, error: trying ? 'the new web address does not answer yet; try again in a few minutes' : 'Tailscale did not open the room in time' }); close(); }, OPEN_MS);
-  child.exited.then(() => { clearTimeout(late); settle({ ok: false, error: stopped ? 'cancelled' : sanitize(text.trim().split('\n').at(-1) || 'Tailscale could not open the room', 500) }); stopped = true; });
+  const child = spawnChild([...program, String(port)], { cwd: homedir(), env: process.env }, { out: read, err: s => { problem = (problem + s).slice(-2000); }, error: e => settle({ ok: false, error: e.message }), close() {} });
+  const close = () => { stopped = true; clearTimeout(late); child.end(); void child.kill(); };
+  const late = setTimeout(() => { settle({ ok: false, error: found ? 'the new web address does not answer yet; try again in a few minutes' : 'nobody logged in to Tailscale in time' }); close(); }, OPEN_MS);
+  child.exited.then(() => { clearTimeout(late); settle({ ok: false, error: stopped ? 'cancelled' : sanitize(problem.trim().split('\n').at(-1) || 'Tailscale could not open the room', 500) }); stopped = true; });
   function read(s: string) {
-    text = (text + s).slice(-4000);
-    const url = /https:\/\/[\w-]+(?:\.[\w-]+)*\.ts\.net(?::\d+)?(?=[/\s])/.exec(text)?.[0], page = /https:\/\/login\.tailscale\.com\/\S+(?=\s)/.exec(text)?.[0];
-    if (url && !trying) void wait(url); else if (page && !url) onLine(page);
+    const all = (rest + s).split(/\r?\n/);
+    rest = all.pop()!;
+    for (const l of all) {
+      const page = /^page (https:\/\/\S+)$/.exec(l)?.[1], url = /^url (https:\/\/[\w.-]+)$/.exec(l)?.[1];
+      if (page) onLine(page);
+      if (url && !found) void wait(url);
+    }
   }
   async function wait(url: string) {
-    trying = true;
+    found = true;
     onLine('Checking that friends can reach it. The first time, this can take a few minutes');
     while (!stopped && !await o.answers(url)) await new Promise(r => setTimeout(r, o.tryMs));
     if (stopped) return;

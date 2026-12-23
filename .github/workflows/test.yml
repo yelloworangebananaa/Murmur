@@ -28,6 +28,12 @@ jobs:
       - name: Types
         if: matrix.os == 'ubuntu-latest' && matrix.group == 1
         run: npm run check
+      - uses: actions/setup-go@v6
+        if: matrix.os == 'ubuntu-latest' && matrix.group == 1
+        with: { go-version-file: door/go.mod, cache-dependency-path: door/go.sum }
+      - name: The program that makes a room's web address
+        if: matrix.os == 'ubuntu-latest' && matrix.group == 1
+        run: cd door && go vet . && go test .
       # Node splits the file list itself, so a new test file always lands in one of the groups.
       - name: Tests
         env:

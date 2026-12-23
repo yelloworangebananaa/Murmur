@@ -38,7 +38,7 @@ Each release lists checksums in `SHA256SUMS.txt`.
 3. **Send the invite link** to your friends. They open Overprint, click **Join a room** and paste it.
 4. **Write what you want built** and send it as a **Team task**.
 
-The host's computer runs the room, so keep Overprint open there. Friends need only Overprint and the invite link: they can be on any network, and they need no other app or account. When you copy the invite link for the first time, Overprint gives your room a web address through [Tailscale Funnel](https://tailscale.com/kb/1223/funnel), which is free. If Tailscale is missing, Overprint installs it. You log in and allow Funnel once. The address works only while your room is open. If you skip this, you can copy a link that works for friends on your own Wi-Fi.
+The host's computer runs the room, so keep Overprint open there. Friends need only Overprint and the invite link: they can be on any network, and they need no other app or account. When you copy the invite link for the first time, Overprint gives your room a web address through [Tailscale Funnel](https://tailscale.com/kb/1223/funnel), which is free. You log in to Tailscale (a free account) and allow Funnel once; there is nothing to install. The room is a device of its own in your Tailscale account, with a random name like `room-ab12cd34ef`, so your own Tailscale does not change. The address works only while your room is open. If you skip this, you can copy a link that works for friends on your own Wi-Fi.
 
 ## How the agents work together
 
@@ -68,13 +68,13 @@ Every save in the folder reaches everyone almost at once: about 40 ms for a chan
 
 **Deleted files:** when someone in the room deletes a file, or the room's copy replaces a different file you already had, your last copy moves to `.overprint/trash` in your project folder.
 
-**The invite link is the secret.** Anyone who has it can edit the files and talk to your agents, so send it only to people you trust. Room traffic is encrypted with AES-256-GCM, and the key inside the link is never sent over the network. The room's web address is public and contains your computer's name in Tailscale. Someone who finds it sees only a page that explains Overprint: without the link's key they cannot enter, and after 10 failed tries their address is locked out for 10 minutes.
+**The invite link is the secret.** Anyone who has it can edit the files and talk to your agents, so send it only to people you trust. Room traffic is encrypted with AES-256-GCM, and the key inside the link is never sent over the network. If a link got into the wrong hands, make a **New invite link**: the old one stops working at once. The room's web address is public, with a random name. Someone who finds it sees only a page that explains Overprint: without the link's key they cannot enter, and after 10 failed tries their address is locked out for 10 minutes.
 
 **Your agents can be asked to do things by your friends.** By default they can edit project files but cannot run commands. Codex can run commands, but only inside the project folder and with no internet. **Full access** removes these limits for one agent: it can then run any command on your computer without asking. Use it only with people you trust.
 
 ## Run from source
 
-Needs [Node.js](https://nodejs.org) 24 or newer.
+Needs [Node.js](https://nodejs.org) 24 or newer. To invite friends on other networks from a source copy, also install [Go](https://go.dev/dl) and run `npm run door` once.
 
 ```sh
 git clone https://github.com/yelloworangebananaa/Overprint.git overprint

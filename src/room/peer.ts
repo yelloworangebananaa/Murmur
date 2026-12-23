@@ -11,7 +11,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { newId, sanitize } from '../shared.ts';
 import { createRoomHub, ROOM_HUB_PORT, MAX_HOPS } from './hub.ts';
 import { runTurn, modelOptions, okModel, okEffort } from './agent.ts';
-import { exec } from '../claude.ts';
+import { WIN, exec } from '../claude.ts';
 import { agentName, okHops, type UiMsg } from './wire.ts';
 import { okPath } from './paths.ts';
 import { kindList, kindOf } from './kinds.ts';
@@ -34,10 +34,7 @@ const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.j
 const ownAssets = () => ({ web: fileURLToPath(new URL('./web/', import.meta.url)), hl: fileURLToPath(import.meta.resolve('@highlightjs/cdn-assets/es/highlight.min.js')) }); // hl: syntax colors in the code view
 // Parts of the app that load on first use; tests pass fakes.
 const PARTS = { providers: () => import('./providers.ts'), api: () => import('./api.ts'), clis: (): Promise<Clis> => import('./clis.ts'), needs: (): Promise<NeedsPart> => import('./needs.ts'),
-  door: async (): Promise<(port: number, onLine: (l: string) => void) => ReturnType<typeof import('./door.ts').openDoor>> => {
-    const { openDoor } = await import('./door.ts'), { tailscaleCli } = await import('./needs.ts');
-    return (port, onLine) => openDoor(tailscaleCli() ?? 'tailscale', port, onLine);
-  } };
+  door: async () => (await import('./door.ts')).openDoor };
 type Parts = typeof PARTS;
 
 // Native "choose folder" dialog per OS. Prints the chosen path; non-zero exit when cancelled.
@@ -76,10 +73,11 @@ export function runSteps(dir: string, os = process.platform): string[] {
   return [];
 }
 
+const OWN_DOOR = fileURLToPath(new URL('../../build/door', import.meta.url));
 type Conf = { peerId: string; name?: string; room?: RoomConf; agents: AgentDef[] };
 
-// addresses: of this computer, as friends would reach it. publicHost: use this one, whatever the network looks like.
-export async function createPeer(o: { home: string; port?: number; hubPort?: number; hubHost?: string; publicHost?: string; addresses?: () => string[];
+// door: the folder of the program that makes a room's web address. addresses: of this computer, as friends would reach it. publicHost: use this one, whatever the network looks like.
+export async function createPeer(o: { home: string; port?: number; hubPort?: number; hubHost?: string; publicHost?: string; addresses?: () => string[]; door?: string;
   vault?: Vault; pickFolder?: () => Promise<string>; assets?: { web: string; hl: string }; parts?: Partial<Parts> }) {
   mkdirSync(o.home, { recursive: true });
   const confFile = join(o.home, 'room.json');
@@ -109,7 +107,7 @@ export async function createPeer(o: { home: string; port?: number; hubPort?: num
       if (!at?.room.hosted || !hub) return { ok: false, error: 'the room is closed' };
       const open = await parts.door();
       if (stopped) return { ok: false, error: 'cancelled' };
-      const r = run = open(hub.port, onLine), { door: d, ...result } = await r.done;
+      const r = run = open([join(o.door ?? OWN_DOOR, WIN ? 'door.exe' : 'door'), join(o.home, 'door')], hub.port, onLine), { door: d, ...result } = await r.done;
       if (!d) return result;
       if (session !== at) { d.close(); return { ok: false, error: 'the room is closed' }; }
       door = d; at.room.open = true; saveConf(); sendState();
@@ -208,6 +206,13 @@ export async function createPeer(o: { home: string; port?: number; hubPort?: num
       const r = here().room, anywhere = !r.hosted || reachable(r);
       if (!anywhere && !b.check) await setup.want(['friends']);
       return { link: inviteOf(r), anywhere };
+    },
+    // The old link stops working and everyone else is out, until they get the new one. This computer comes back by itself.
+    newLink() {
+      const r = here().room;
+      if (!r.hosted || !hub) throw new Error('only the person who hosts the room can do this');
+      r.key = hub.newKey(r.roomId); saveConf(); sendState();
+      return { link: inviteOf(r), anywhere: reachable(r) };
     },
     leave() { leave(); conf.room = undefined; conf.agents = []; saveConf(); },
     async rejoin() {

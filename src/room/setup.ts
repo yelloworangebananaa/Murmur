@@ -10,15 +10,15 @@ export type Clis = Pick<typeof import('./clis.ts'), 'cliStatus' | 'runSetup' | '
 export type NeedsPart = Pick<typeof import('./needs.ts'), 'needs' | 'runNeed'>;
 
 // The missing steps for what a person wants: agent CLIs by name, 'local' (a free model here), 'tailscale', or 'friends'
-// (a web address for the open room, which needs Tailscale on this computer only).
+// (a web address for the open room).
 export function plan(want: string[], clis: CliStatus[], n: Needs | null): Step[] {
   const out: Step[] = [];
   for (const c of clis) if (want.includes(c.cli) && !c.ready) {
     if (!c.installed) out.push({ id: `${c.cli}:install`, title: `Install ${c.label}`, busy: 'Downloading' });
     if (c.canLogin) out.push({ id: `${c.cli}:login`, title: `Log in to ${c.label}`, busy: 'Finish in your browser', after: `${c.cli}:install` });
   }
-  if (n && (want.includes('tailscale') || want.includes('friends')) && !n.tailscale.connected) out.push({ id: 'tailscale', title: n.tailscale.installed ? 'Connect to Tailscale' : 'Install Tailscale', busy: 'Opening Tailscale' });
-  if (want.includes('friends')) out.push({ id: 'door', title: 'Open your room to friends', busy: 'Asking Tailscale for a web address', after: 'tailscale' });
+  if (n && want.includes('tailscale') && !n.tailscale.connected) out.push({ id: 'tailscale', title: n.tailscale.installed ? 'Connect to Tailscale' : 'Install Tailscale', busy: 'Opening Tailscale' });
+  if (want.includes('friends')) out.push({ id: 'door', title: 'Open your room to friends', busy: 'Asking Tailscale for a web address' });
   if (n && want.includes('local') && !n.model.ready) {
     if (!n.ollama.running) out.push({ id: 'ollama', title: n.ollama.installed ? 'Start Ollama' : 'Install Ollama', busy: 'Starting' });
     out.push({ id: 'model', title: `Download ${n.model.from}`, busy: 'Asking for the model', after: 'ollama' });
@@ -32,7 +32,6 @@ const PLAIN: [RegExp, string][] = [
   [/ENOSPC|no space left/i, 'This computer has no space left. Free some, then try again.'],
   [/EACCES|EPERM|permission denied/i, 'This computer did not allow the installation. Ask the person who manages it.'],
 ];
-const NEEDS = ['local', 'tailscale', 'friends'];
 const active = (j: Job) => j.state === 'waiting' || j.state === 'busy';
 
 // changed: the list is different. done: a step worked, or was not needed ('model' when the model is already here).
@@ -79,7 +78,7 @@ export function createSetup(o: { clis(): Promise<Clis>; needs(): Promise<NeedsPa
     jobs: view,
     // Adds what is missing for `want` to the list and starts. A finished list makes room for the new one.
     async want(want: string[]) {
-      const [clis, needs] = await Promise.all([want.some(w => !NEEDS.includes(w)) ? o.clis().then(m => m.cliStatus()) : [], want.some(w => NEEDS.includes(w)) ? o.needs().then(m => m.needs()) : null]);
+      const [clis, needs] = await Promise.all([want.some(w => !['local', 'tailscale', 'friends'].includes(w)) ? o.clis().then(m => m.cliStatus()) : [], want.includes('local') || want.includes('tailscale') ? o.needs().then(m => m.needs()) : null]);
       if (over) return [];
       if (want.includes('local') && needs?.model.ready) await o.done('model');
       const add = plan(want, clis, needs).filter(s => !jobs.some(j => j.id === s.id && active(j)));

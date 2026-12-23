@@ -56,9 +56,8 @@ export function tailscaleSteps(app = tailscaleApp(), user = userInfo().username)
 // Opening the app is not enough: it can be logged in but switched off. Its own command switches it on, and prints a login link
 // when it needs one. On Linux the step above already did this.
 function tailscaleUp(app = tailscaleApp()) {
-  return !app || LINUX ? null : [tailscaleCli(app)!, 'up'];
+  return !app || LINUX ? null : [MAC ? join(app, 'Contents', 'MacOS', 'Tailscale') : join(dirname(app), 'tailscale.exe'), 'up'];
 }
-export const tailscaleCli = (app = tailscaleApp()) => app && (MAC ? join(app, 'Contents', 'MacOS', 'Tailscale') : WIN ? join(dirname(app), 'tailscale.exe') : app);
 
 // Waits until `ok` is true; checks every second.
 async function until(ok: () => Promise<boolean> | boolean, ms: number, on: AbortSignal) {

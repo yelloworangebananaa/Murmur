@@ -1,51 +1,54 @@
-// The room's web address, with a stand-in for the Tailscale command.
+// The room's web address, with a stand-in for the program in door/.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, existsSync, rmSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { openDoor } from '../src/room/door.ts';
 
-const URL_ = 'https://mac.tail1.ts.net', ASK = 'https://login.tailscale.com/f/funnel?node=n1';
-// js runs as `tailscale funnel`; answers says whether a friend gets through.
+const ADDRESS = 'https://room-ab12cd34ef.tail1.ts.net', LOGIN = 'https://login.tailscale.com/a/1', ALLOW = 'https://login.tailscale.com/f/funnel?node=n1';
+const LIVE = `process.stdin.resume().on('end', () => process.exit(0));`; // like the real one, it ends when its input closes
+// js is the program; answers says whether a friend gets through.
 function door(js: string, answers = async (_url: string) => true) {
-  const dir = mkdtempSync(join(tmpdir(), 'overprint-door-')), file = join(dir, 'funnel.cjs'), lines: string[] = [];
+  const dir = mkdtempSync(join(tmpdir(), 'overprint-door-')), file = join(dir, 'door.cjs'), lines: string[] = [];
   writeFileSync(file, js);
-  return { dir, lines, run: openDoor('x', 7440, l => lines.push(l), { command: (_c, port) => [process.execPath, file, String(port)], answers, tryMs: 5 }) };
+  return { dir, lines, clean: () => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }), run: openDoor([process.execPath, file, 'state'], 7440, l => lines.push(l), { answers, tryMs: 5 }) };
 }
-const OPEN = `console.log('Available on the internet:\\n\\n${URL_}/\\n|-- proxy http://127.0.0.1:' + process.argv[2] + '\\n'); setTimeout(() => {}, 60000);`;
 
-test('the door shows the page that allows it once, and is open only when a friend would get through', async () => {
+test('the door shows the pages to log in and allow it, and is open only when a friend would get through', async () => {
   let asked = 0;
-  const d = door(`console.log('Funnel is not enabled on your tailnet.\\nTo enable, visit:\\n\\n  ${ASK}\\n'); setTimeout(() => { ${OPEN} }, 100);`, async url => { assert.equal(url, URL_); return ++asked === 3; });
+  const d = door(`${LIVE} if (process.argv.slice(2).join() !== 'state,7440') process.exit(9);
+    console.log('page ${LOGIN}'); setTimeout(() => { console.log('page ${ALLOW}'); process.stdout.write('url ${ADDRESS.slice(0, 20)}'); setTimeout(() => console.log('${ADDRESS.slice(20)}'), 50); }, 50);`,
+  async url => { assert.equal(url, ADDRESS); return ++asked === 3; });
   try {
     const r = await d.run.done;
-    assert.deepEqual([r.ok, r.door!.url, asked], [true, URL_, 3]);
-    assert.equal(d.lines[0], ASK); // the page turns the link into a button
+    assert.deepEqual([r.ok, r.door!.url, asked], [true, ADDRESS, 3]);
+    assert.deepEqual(d.lines.slice(0, 2), [LOGIN, ALLOW]); // the page turns each link into a button
     r.door!.close();
     await r.door!.closed; // the address stops with the room
-  } finally { rmSync(d.dir, { recursive: true, force: true, maxRetries: 5 }); }
+  } finally { d.clean(); }
 });
 
-test('the door passes on why Tailscale refused, and can be stopped while it waits', async () => {
-  const no = door(`console.error('error: foreground listener already exists for port 443'); process.exit(1);`), slow = door(OPEN, async () => false);
+test('the door passes on what went wrong, and can be stopped while it waits', async () => {
+  const no = door(`console.error('this Tailscale account may not open rooms to the internet'); process.exit(1);`), slow = door(`${LIVE} console.log('url ${ADDRESS}');`, async () => false);
   try {
-    assert.deepEqual(await no.run.done, { ok: false, error: 'error: foreground listener already exists for port 443' });
+    assert.deepEqual(await no.run.done, { ok: false, error: 'this Tailscale account may not open rooms to the internet' });
     setTimeout(() => slow.run.stop(), 300);
     assert.deepEqual(await slow.run.done, { ok: false, error: 'cancelled' });
-  } finally { for (const d of [no, slow]) rmSync(d.dir, { recursive: true, force: true, maxRetries: 5 }); }
+    assert.match((await openDoor([join(slow.dir, 'missing')], 1, () => {}).done).error!, /Download the app/);
+  } finally { no.clean(); slow.clean(); }
 });
 
-test('Funnel is stopped when Overprint is killed', { skip: process.platform === 'win32' }, async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'overprint-door-')), cli = join(dir, 'tailscale'), pidFile = join(dir, 'pid');
-  writeFileSync(cli, `#!/bin/sh\necho $$ > '${pidFile}'\necho '${URL_}/'\nexec sleep 60\n`, { mode: 0o755 });
-  const { spawn } = await import('node:child_process'), { readFileSync } = await import('node:fs');
-  const app = spawn(process.execPath, ['--input-type=module', '-e', `const { openDoor } = await import(${JSON.stringify(new URL('../src/room/door.ts', import.meta.url).href)}); openDoor(${JSON.stringify(cli)}, 1, () => {}); setTimeout(() => {}, 60000);`], { stdio: 'inherit' });
-  const wait = async (f: () => boolean) => { for (const end = Date.now() + 10_000; Date.now() < end; await new Promise(r => setTimeout(r, 30))) if (f()) return true; return false; };
+test('the web address is gone when Overprint is killed', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'overprint-door-')), file = join(dir, 'door.cjs'), pidFile = join(dir, 'pid');
+  writeFileSync(file, `${LIVE} require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));`);
+  const app = spawn(process.execPath, ['--input-type=module', '-e', `const { openDoor } = await import(${JSON.stringify(new URL('../src/room/door.ts', import.meta.url).href)}); openDoor([process.execPath, ${JSON.stringify(file)}], 1, () => {}); setTimeout(() => {}, 60000);`], { stdio: 'inherit' });
+  const wait = async (f: () => boolean) => { for (const end = Date.now() + 15_000; Date.now() < end; await new Promise(r => setTimeout(r, 30))) if (f()) return true; return false; };
   const alive = () => { try { process.kill(Number(readFileSync(pidFile, 'utf8')), 0); return true; } catch { return false; } };
   try {
-    assert.ok(await wait(() => existsSync(pidFile) && alive()), 'Funnel runs');
+    assert.ok(await wait(() => existsSync(pidFile) && alive()), 'it runs');
     app.kill('SIGKILL');
-    assert.ok(await wait(() => !alive()), 'Funnel stopped');
-  } finally { app.kill('SIGKILL'); rmSync(dir, { recursive: true, force: true }); }
+    assert.ok(await wait(() => !alive()), 'it stopped');
+  } finally { app.kill('SIGKILL'); rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
 });

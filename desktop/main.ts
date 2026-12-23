@@ -114,7 +114,7 @@ async function start() {
       // Overprint was called Murmur until 1.0. Take its room, agents and settings along once, and leave the old folder as it is.
       if (!e.OVERPRINT_HOME) adopt(join(app.getPath('appData'), 'Murmur', 'room'), home);
       await fixPath(); // an app opened from Finder or the Dock does not get the shell's PATH, so it would not find claude or codex
-      peer = await createPeer({ home, port: await freePort(ROOM_UI_PORT, '127.0.0.1'), hubHost: e.OVERPRINT_HOST,
+      peer = await createPeer({ home, port: await freePort(ROOM_UI_PORT, '127.0.0.1'), hubHost: e.OVERPRINT_HOST, ...(app.isPackaged ? { door: join(process.resourcesPath, 'door') } : {}),
         vault: vault(), pickFolder, assets: { web: here('./web/'), hl: here('./hl.js') } });
       return show();
     } catch (err: any) {
