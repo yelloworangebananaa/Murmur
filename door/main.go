@@ -81,7 +81,8 @@ func run(ctx context.Context, dir, port string) error {
 	if len(names) == 0 || !strings.HasPrefix(names[0], "room-") {
 		return errors.New("Tailscale did not give the room a name of its own")
 	}
-	ln, err := s.ListenFunnel("tcp", ":443", tsnet.FunnelOnly())
+	// Also from inside: computers in the same Tailscale network find this name at its private address.
+	ln, err := s.ListenFunnel("tcp", ":443")
 	if err != nil {
 		return err
 	}
@@ -141,6 +142,9 @@ func withVisitor(ctx context.Context, c net.Conn) context.Context {
 	}
 	if f, ok := c.(*ipn.FunnelConn); ok {
 		return context.WithValue(ctx, visitor{}, f.Src.Addr().String())
+	}
+	if host, _, err := net.SplitHostPort(c.RemoteAddr().String()); err == nil {
+		return context.WithValue(ctx, visitor{}, host)
 	}
 	return ctx
 }
