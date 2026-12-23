@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isTailscale } from '../src/room/invite.ts';
@@ -34,8 +34,9 @@ test('needs reports this computer without installing anything', async () => {
 
 // A stand-in for Tailscale: the installer step, then a command that fails while the service starts, and after that logs in.
 const fake = (dir: string, up: string) => {
-  const node = (js: string) => [process.execPath, '-e', `const fs = require('fs'), log = ${JSON.stringify(join(dir, 'log'))}; ${js}`];
-  return { online: () => existsSync(join(dir, 'log.on')), app: () => 'Tailscale', steps: () => node(`fs.appendFileSync(log, 'open ')`), up: () => node(up) };
+  // In files: on Windows a command cannot hold more than one line.
+  const node = (name: string, js: string) => { const f = join(dir, name); writeFileSync(f, `const fs = require('fs'), log = ${JSON.stringify(join(dir, 'log'))}; ${js}`); return [process.execPath, f]; };
+  return { online: () => existsSync(join(dir, 'log.on')), app: () => 'Tailscale', steps: () => node('steps.cjs', `fs.appendFileSync(log, 'open ')`), up: () => node('up.cjs', up) };
 };
 test('the Tailscale step opens the app, then connects, and keeps trying while the service starts', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'overprint-needs-')), lines: string[] = [];
