@@ -102,3 +102,17 @@ test('catalog: agent names and peer messages are cleaned in one place', () => {
   assert.ok(hubMsg({ t: 'file', path: 'a', deleted: true }));
   assert.equal(hubMsg({ t: 'presence', peers: [] }), null);
 });
+
+test('catalog: board messages are validated on both sides', () => {
+  assert.deepEqual(peerMsg({ t: 'board', rid: 'r', agentId: 'a1', op: { op: 'take', task: 3, x: 1 } }), { t: 'board', rid: 'r', agentId: 'a1', op: { op: 'take', task: 3 } });
+  for (const bad of [{ t: 'board', op: { op: 'clear' } }, { t: 'board', rid: 'r', agentId: 'bad id', op: { op: 'clear' } }, { t: 'board', rid: 'r', agentId: '', op: { op: 'clear' } }, { t: 'board', rid: 'r', op: { op: 'x' } },
+    { t: 'job', text: ' ' }, { t: 'lead' }, { t: 'lead', agentId: 'no no' }]) assert.equal(peerMsg(bad), null, JSON.stringify(bad));
+  assert.deepEqual(peerMsg({ t: 'lead', agentId: null }), { t: 'lead', agentId: null });
+  const task = { id: 't', n: 1, title: 'x', detail: '', paths: [], after: [], status: 'todo', by: 'gio', rounds: 0, at: 1 };
+  assert.deepEqual(hubMsg({ t: 'board', board: { lead: 'a b', tasks: [task, { n: 2 }, null, { ...task, status: 'odd' }, { ...task, owner: { id: 'a', name: 'A\u202e', extra: 1 } }] } }),
+    { t: 'board', board: { lead: null, tasks: [task, { ...task, owner: { id: 'a', name: 'A' } }] } });
+  assert.equal(hubMsg({ t: 'board' }), null);
+  assert.deepEqual(hubMsg({ t: 'reply', rid: 'r', ok: 1, error: 'no\u0000' }), { t: 'reply', rid: 'r', ok: false, error: 'no' });
+  assert.equal(hubMsg({ t: 'reply', rid: '../x', ok: true }), null);
+  assert.deepEqual(hubMsg({ t: 'wake', agentId: 'x', from: 'a', text: 'b', hops: 0, seq: 4, as: 'job' }), { t: 'wake', agentId: 'x', from: 'a', text: 'b', hops: 0, seq: 4, as: 'job' });
+});

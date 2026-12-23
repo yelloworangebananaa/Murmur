@@ -1,0 +1,189 @@
+// The team end to end: two computers, fake agents, one job. Plus the local API around the board, API agents and setup.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync, readFileSync, readdirSync, existsSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { get } from 'node:http';
+import { createPeer } from '../src/room/peer.ts';
+
+const tmp = () => mkdtempSync(join(tmpdir(), 'murmur-team-'));
+async function until(what: string, fn: () => unknown, ms = 15_000) {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 30))) if (fn()) return;
+  assert.fail(`timed out waiting for ${what}`);
+}
+const host = (o: object = {}) => createPeer({ home: tmp(), port: 0, hubPort: 0, hubHost: '127.0.0.1', publicHost: '127.0.0.1', ...o });
+type P = Awaited<ReturnType<typeof createPeer>>;
+const post = (P: P, name: string, body: unknown) => fetch(`${P.url}/api/${name}`, { method: 'POST', headers: { 'x-murmur': '1' }, body: JSON.stringify(body) }).then(async r => ({ status: r.status, ...(await r.json() as any) }));
+
+// Does what its prompt tells it, using reply lines. Logs start and end of every piece of work to `log` (outside the room).
+const SCRIPT = `import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+const [me, log, file] = process.argv.slice(2), p = readFileSync(file, 'utf8');
+const note = (what, n) => appendFileSync(log, JSON.stringify({ me, what, n, at: Date.now() }) + '\\n');
+const wait = ms => new Promise(r => setTimeout(r, ms));
+if (p.includes('YOU LEAD THIS JOB')) { note('split'); console.log('TASK: page one\\nTASK: page two\\nTASK: page three\\nSplit in three.'); }
+const mine = /YOUR TASK[^\\n]*\\n#(\\d+) /.exec(p);
+if (mine) { note('start', +mine[1]); writeFileSync('page-' + mine[1] + '.txt', me); await wait(700); note('end', +mine[1]); console.log('FINISH: #' + mine[1] + ' wrote the page'); }
+for (const [, n] of p.matchAll(/REVIEW THIS TASK[^\\n]*\\n#(\\d+) /g)) {
+  const again = p.includes('Last review') || readFileSync(log, 'utf8').includes('"what":"changes","n":' + n);
+  note(n === '1' && !again ? 'changes' : 'approve', +n);
+  console.log(n === '1' && !again ? 'CHANGES: #1 add a title' : 'APPROVE: #' + n + ' fine');
+}
+if (p.includes('THE JOB IS DONE')) { note('summary'); console.log('Three pages are ready.'); }
+`;
+
+test('two computers: one job is split, built in parallel, reviewed, fixed and summed up; no task has two workers', async () => {
+  const log = join(tmp(), 'log.jsonl'), script = join(tmp(), 'agent.mjs'), dirA = tmp(), dirB = tmp();
+  writeFileSync(script, SCRIPT); writeFileSync(log, '');
+  const A = await host(), B = await createPeer({ home: tmp(), port: 0 });
+  try {
+    await A.api.create({ name: 'gio', room: 'demo', folder: dirA });
+    await until('A connected', () => A.state().room?.connected);
+    await B.api.join({ name: 'sam', link: A.state().room!.invite, folder: dirB });
+    await until('B connected', () => B.state().room?.connected);
+    const agent = (name: string) => ({ name, cli: 'custom', cmd: `'${process.execPath}' '${script}' ${name} '${log}' {promptfile}` });
+    await A.api.addAgent(agent('Ann')); await B.api.addAgent(agent('Bob'));
+    await until('both agents', () => A.state().agents.length === 2 && B.state().agents.length === 2);
+    assert.equal((await post(B, 'job', { text: 'make three pages' })).ok, true);
+    await until('all done', () => B.state().board.tasks.length === 3 && B.state().board.tasks.every(t => t.status === 'done'));
+    await until('summary', () => A.state().feed.some(e => e.text === 'Three pages are ready.'));
+    await until('everyone idle', () => A.state().agents.every(a => a.status === 'idle'));
+    await new Promise(r => setTimeout(r, 300)); // nothing else starts
+
+    const ev = readFileSync(log, 'utf8').trim().split('\n').map(l => JSON.parse(l) as { me: string; what: string; n: number; at: number });
+    const count = (w: string) => ev.filter(e => e.what === w).length;
+    assert.deepEqual([count('split'), count('start'), count('changes'), count('approve'), count('summary')], [1, 4, 1, 3, 1]); // #1 was built twice: the second time to fix it
+    const runs = ev.filter(e => e.what === 'start').map(s => ({ ...s, end: ev.find(e => e.what === 'end' && e.me === s.me && e.n === s.n && e.at >= s.at)!.at }));
+    for (const a of runs) for (const b of runs) if (a !== b && a.at < b.end && b.at < a.end) assert.ok(a.me !== b.me && a.n !== b.n, 'one worker per task, one task per worker');
+    assert.ok(runs.some(a => runs.some(b => a.me !== b.me && a.at < b.end && b.at < a.end)), 'two agents worked at the same time');
+    assert.equal(new Set(runs.filter(r => r.n === 1).map(r => r.me)).size, 1); // its owner fixed it
+    for (const t of A.state().board.tasks) assert.notEqual(ev.find(e => e.what === 'approve' && e.n === t.n)!.me, t.owner!.name); // nobody approves their own work
+    await until('files on both computers', () => [dirA, dirB].every(d => [1, 2, 3].every(n => existsSync(join(d, `page-${n}.txt`)))));
+    assert.equal(A.state().feed.filter(e => e.kind === 'error').length, 0);
+  } finally { await B.close(); await A.close(); }
+});
+
+// A provider module and API runner like the real ones, minus the network.
+const KEY = 'sk-very-secret-key-123456';
+function fakes(turn: (o: any) => Promise<void>) {
+  const saved = new Map<string, any>(), view = (p: any) => ({ id: p.id, name: p.name, style: p.style, baseUrl: p.baseUrl, hasKey: !!p.key, key: p.key }); // leaks the key on purpose
+  const lines: any = {}, seen: any = {};
+  const parts = {
+    providers: async () => ({ createProviders: (_home: string, vault: any) => { seen.vault = vault; return {
+      list: () => [...saved.values()].map(view), get: (id: string) => saved.get(id), remove: (id: string) => { saved.delete(id); }, local: async () => [{ name: 'Ollama', baseUrl: 'http://127.0.0.1:1', models: ['m'] }],
+      save: (p: any) => { const x = { ...p, id: p.id ?? 'prov1' }; saved.set(x.id, x); return view(x); }, models: async () => { throw new Error(`401 for ${KEY}`); } }; } }),
+    api: async () => ({ runApiTurn: (o: any) => { seen.turn = o; return { done: turn(o), stop() {} }; } }),
+    clis: async () => ({ cliStatus: async () => [{ cli: 'claude', installed: true }], fixPath: async () => { lines.fixed = true; },
+      runSetup: (cli: string, what: string, onLine: (s: string) => void) => { let end!: (r: any) => void; onLine(`${what} ${cli}`); lines.end = (r: any) => end(r); return { done: new Promise(r => { end = r; }), stop: () => end({ ok: false, error: 'cancelled' }) }; } }),
+  };
+  return { parts, seen, lines };
+}
+
+test('API agents get the team tools directly; the key never reaches state, feed, disk or errors', async () => {
+  const texts: string[] = [];
+  const f = fakes(async o => {
+    o.history.push('turn');
+    if (o.prompt.includes('YOUR TASK')) texts.push((await o.callTeam('finish_task', { task: 1, note: 'ok' })).text);
+    else texts.push((await o.callTeam('room_status', {})).text);
+    o.onOut('agent', `leaking ${o.provider.key}`);
+    if (o.history.length > 1) throw new Error(`boom ${o.provider.key}`);
+  });
+  const home = tmp(), A = await host({ home, parts: f.parts });
+  try {
+    await A.api.create({ name: 'gio', room: 'x', folder: tmp() });
+    await until('connected', () => A.state().room?.connected);
+    const saved = await post(A, 'saveProvider', { name: 'My API', style: 'openai', baseUrl: 'http://x/v1', key: KEY });
+    assert.deepEqual(saved.provider, { id: 'prov1', name: 'My API', style: 'openai', baseUrl: 'http://x/v1', hasKey: true });
+    assert.equal((await post(A, 'providerModels', { id: 'prov1' })).error, '401 for [key]');
+    assert.equal((await post(A, 'localModels', {})).servers[0].name, 'Ollama');
+    assert.match((await post(A, 'addAgent', { name: 'Api', cli: 'api', providerId: 'nope', model: 'm' })).error, /provider/);
+    assert.match((await post(A, 'addAgent', { name: 'Api', cli: 'api', providerId: 'prov1' })).error, /model/);
+    await post(A, 'addAgent', { name: 'Api', cli: 'api', providerId: 'prov1', model: 'qwen@q4 k' });
+    await until('agent here', () => A.state().agents.length === 1);
+    await post(A, 'say', { text: '@Api hi' });
+    await until('answered', () => A.state().feed.some(e => e.kind === 'agent'));
+    await until('idle', () => A.state().agents[0].status === 'idle');
+    assert.equal((await post(A, 'board', { op: 'add', tasks: [{ title: 'one' }] })).tasks[0].n, 1);
+    await until('done', () => A.state().board.tasks[0]?.status === 'done');
+    await until('error shown', () => A.state().feed.some(e => e.kind === 'error'));
+    assert.match(texts[0], /You are Api/);
+    assert.match(texts[1], /#1 is done/);
+    assert.deepEqual([f.seen.turn.model, f.seen.turn.provider.key, f.seen.turn.teamTools.length], ['qwen@q4 k', KEY, 7]);
+    assert.ok(!JSON.stringify(A.state()).includes(KEY));
+    assert.equal(A.state().feed.find(e => e.kind === 'error')!.text, 'boom [key]');
+    assert.ok(!readFileSync(join(home, 'room.json'), 'utf8').includes(KEY));
+    // The built-in vault round-trips and does not store plain text.
+    const v = f.seen.vault, box = v.seal(KEY);
+    assert.deepEqual([v.kind, v.open(box), box.includes(KEY)], ['file', KEY, false]);
+    assert.throws(() => v.open(box.slice(0, -8) + 'AAAAAAA='));
+  } finally { await A.close(); }
+});
+
+test('board API: people run every operation, refusals come back as errors, the board survives a restart', async () => {
+  const f = fakes(async () => { await new Promise(r => setTimeout(r, 60_000).unref()); }), home = tmp(), o = { home, parts: f.parts, pickFolder: async () => '/picked' };
+  let A = await host(o);
+  try {
+    assert.match((await post(A, 'job', { text: 'x' })).error, /not connected/);
+    assert.match((await post(A, 'board', { op: 'clear' })).error, /not connected/);
+    assert.equal((await post(A, 'pickFolder', {})).folder, '/picked');
+    await A.api.create({ name: 'gio', room: 'x', folder: tmp() });
+    await until('connected', () => A.state().room?.connected);
+    assert.equal((await post(A, 'board', { op: 'add', tasks: [{ title: 'one' }, { title: 'two', after: [-1] }] })).tasks.length, 2);
+    assert.match((await post(A, 'board', { op: 'take', task: 2 })).error, /waits for #1/);
+    assert.match((await post(A, 'board', { op: 'add', tasks: [] })).error, /between 1 and 40/);
+    assert.equal((await post(A, 'board', { op: 'take', task: 1 })).tasks[0].owner.name, 'gio');
+    assert.equal((await post(A, 'constructor', {})).status, 404);
+    await post(A, 'saveProvider', { name: 'p', style: 'openai', baseUrl: 'http://x', key: KEY });
+    await post(A, 'addAgent', { name: 'Slow', cli: 'api', providerId: 'prov1', model: 'm' });
+    await until('agent', () => A.state().agents.length === 1);
+    const id = A.state().mine[0].id;
+    assert.equal((await post(A, 'setLead', { id: 'nobody' })).status, 400);
+    await post(A, 'setLead', { id });
+    await until('lead', () => A.state().board.lead === id);
+    assert.equal((await post(A, 'board', { op: 'finish', task: 1 })).tasks[0].status, 'review');
+    await until('reviewer at work', () => A.state().agents[0].status === 'working');
+  } finally { await A.close(); }
+  A = await host(o);
+  try {
+    assert.deepEqual(A.state().board, { lead: null, tasks: [] }); // home screen: no room yet
+    await A.api.rejoin({});
+    await until('board is back', () => A.state().board.tasks.length === 2);
+    assert.deepEqual(A.state().board.tasks.map(t => t.status), ['review', 'todo']);
+  } finally { await A.close(); }
+});
+
+test('CLI setup: one at a time, progress over the page socket, cancel works', async () => {
+  const f = fakes(async () => {}), A = await host({ parts: f.parts }), got: any[] = [];
+  const ws = new (await import('ws')).WebSocket(`${A.url.replace('http', 'ws')}/ws`, { origin: A.url });
+  ws.on('message', d => { const m = JSON.parse(String(d)); if (m.t === 'setup') got.push(m); });
+  await new Promise(r => ws.on('open', r));
+  try {
+    assert.equal((await post(A, 'clis', {})).clis[0].cli, 'claude');
+    assert.equal((await post(A, 'setupCli', { cli: 'claude', what: 'rm' })).status, 400);
+    assert.equal((await post(A, 'setupCli', { cli: 'claude', what: 'install' })).ok, true);
+    assert.match((await post(A, 'setupCli', { cli: 'codex', what: 'login' })).error, /still running/);
+    f.lines.end({ ok: true });
+    await until('done', () => got.some(m => m.done));
+    assert.deepEqual(got, [{ t: 'setup', cli: 'claude', line: 'install claude' }, { t: 'setup', cli: 'claude', done: true, ok: true }]);
+    assert.ok(f.lines.fixed);
+    await post(A, 'setupCli', { cli: 'codex', what: 'login' });
+    await post(A, 'cancelSetup', {});
+    await until('cancelled', () => got.at(-1).error === 'cancelled');
+  } finally { ws.close(); await A.close(); }
+});
+
+test('local server: /mcp needs a local host and a live token; pages carry a content policy; only plain names are served', async () => {
+  const web = tmp();
+  writeFileSync(join(web, 'index.html'), '<p>hi'); writeFileSync(join(web, 'font-2.woff2'), 'f'); writeFileSync(join(web, 'notes.txt'), 'x'); mkdirSync(join(web, 'sub'));
+  const A = await host({ assets: { web, hl: join(web, 'index.html') } });
+  try {
+    const raw = (path: string, headers: Record<string, string>) => new Promise<number>(r => get(`${A.url}${path}`, { headers }, s => { s.resume(); r(s.statusCode!); }));
+    assert.equal(await raw('/mcp', { host: 'evil.example:80' }), 403);
+    assert.equal((await fetch(`${A.url}/mcp`, { method: 'POST', headers: { 'x-murmur': '1', authorization: 'Bearer made-up' }, body: '{}' })).status, 401);
+    const page = await fetch(A.url);
+    assert.match(page.headers.get('content-security-policy')!, /^default-src 'none'; script-src 'self';.*frame-ancestors 'none'$/);
+    const font = await fetch(`${A.url}/font-2.woff2`);
+    assert.deepEqual([font.status, font.headers.get('content-type')], [200, 'font/woff2']);
+    for (const p of ['/notes.txt', '/fx.js', '/%2e%2e/room.json', '/sub/x.js']) assert.equal((await fetch(A.url + p)).status, 404, p);
+  } finally { await A.close(); }
+});

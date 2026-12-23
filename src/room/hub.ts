@@ -13,6 +13,17 @@ export { merge3, blockedPath, MAX_FILE, MAX_HOPS, type Ev } from './room.ts';
 export const ROOM_HUB_PORT = 7440;
 const FAIL_MAX = 10, FAIL_WINDOW = 10 * 60_000;
 
+// What a friend sees when they open an invite link in a browser. The room key is in the #fragment, which browsers never
+// send, so only this script sees it; it passes the whole link to the app the same way.
+const INVITE_PAGE = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Murmur invite</title>
+<style>:root{color-scheme:light dark}body{font:1.0625rem/1.5 system-ui,sans-serif;max-width:32rem;margin:15vh auto 0;padding:0 1.5rem}h1{font-size:1.5rem;line-height:1.25}
+.open{display:inline-block;margin:.5rem 0 1rem;padding:.7rem 1.2rem;border-radius:.5rem;background:CanvasText;color:Canvas;font-weight:600;text-decoration:none}</style>
+<h1>A friend invited you to a Murmur room</h1>
+<p>Murmur is a desktop app where friends and their AI coding agents work together on the same project folder.</p>
+<a class="open" id="open" href="murmur://join">Open in Murmur</a>
+<p>No app yet? <a href="https://github.com/yelloworangebananaa/Murmur/releases/latest">Download Murmur</a>, open it once, then come back to this page. You can also copy this page's address and paste it into Murmur under "Join a room".</p>
+<script>document.getElementById('open').href = 'murmur://join#' + encodeURIComponent(location.href);</script></html>`;
+
 export async function createRoomHub(o: { dataDir: string; port?: number; host?: string }) {
   const dir = join(o.dataDir, 'rooms');
   mkdirSync(dir, { recursive: true });
@@ -34,10 +45,10 @@ export async function createRoomHub(o: { dataDir: string; port?: number; host?: 
     if (out.length) save(r);
   };
 
-  const server: Server = createServer((req, res) => {
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-    res.end('<!doctype html><meta charset=utf-8><title>Murmur room</title><body style="font:16px system-ui;background:#0b0d12;color:#e8eaf0;display:grid;place-items:center;height:100vh;margin:0">'
-      + '<div style="max-width:30em;text-align:center"><h2>This is a Murmur room link</h2><p>Run <code>npm start</code> in Murmur on your computer, then paste this link into <b>Join a room</b>.</p></div>');
+  const server: Server = createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'referrer-policy': 'no-referrer',
+      'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" });
+    res.end(INVITE_PAGE);
   });
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: MAX_FRAME });
   // Failed hellos per IP; too many in the window and that IP is refused until it expires.

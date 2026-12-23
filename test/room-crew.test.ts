@@ -83,3 +83,131 @@ test('crew: stop empties the queue and stops the turn; at most 20 messages wait'
   assert.equal(b.turns[1].prompt.split('\n').filter(l => /^\[gio\] m\d+$/.test(l)).length, 20);
   assert.match(b.turns[1].prompt, /\[gio\] m5\n/);
 });
+
+// ---------------- the board ----------------
+const T = (n: number, x: object = {}) => ({ id: `t${n}`, n, title: `task ${n}`, detail: `detail ${n}`, paths: [`src/${n}`], after: [], status: 'todo' as const, by: 'gio', rounds: 0, at: 0, ...x });
+const ann = { id: 'a1', name: 'Ann' }, bob = { id: 'b1', name: 'Bob' };
+function boardSetup(cli = 'claude') {
+  const turns: any[] = [], sent: any[] = [], ops: any[] = [], open = new Set<string>();
+  const board = { lead: null as string | null, tasks: [] as any[] };
+  let result: any = { ok: true };
+  const crew = createCrew({ send: m => sent.push(m), op: async (id, op) => { ops.push([id, op]); return result; },
+    team: (a, hops) => { open.add(a.id); return { mcp: { url: 'u', tokenEnv: 'E', token: `tok${hops}` }, call: async () => ({ ok: true, text: '' }), close: () => { open.delete(a.id); } }; },
+    room: () => ({ name: 'demo', me: 'gio', peers: [{ name: 'gio' }], agents: [{ ...ann, cli, status: 'idle' }, { ...bob, cli: 'codex', status: 'idle', owner: 'sam' }], feed: [], cwd: '/x', board }),
+    turn: o => { let end!: () => void; const t = { ...o, stopped: false, end: () => { end(); return tick(); } }; turns.push(t); return { done: new Promise<void>(r => { end = r; }), stop: () => { t.stopped = true; end(); } }; } });
+  crew.load([{ ...ann, cli, cmd: 'x', providerId: 'p' }]);
+  const status = () => sent.filter(m => m.t === 'agents').map(m => [m.list[0].status, m.list[0].seen]);
+  return { crew, turns, sent, ops, open, board, status, fail: (error: string) => { result = { ok: false, error }; }, wait: (p: Promise<any>) => { result = p; } };
+}
+
+test('crew: lead, owner, reviewer, summary and chat turns get different instructions', async () => {
+  const s = boardSetup(), wake = (as?: any) => { s.crew.wake('a1', { from: 'gio', text: 'go', hops: 0, as }); return s.turns.at(-1).prompt as string; };
+  const heads = (p: string) => ['YOU LEAD THIS JOB', 'YOUR TASK', 'REVIEW THIS TASK', 'THE JOB IS DONE', 'Answer the new messages'].filter(h => p.includes(h));
+  let p = wake('job');
+  assert.deepEqual(heads(p), ['YOU LEAD THIS JOB']);
+  assert.match(p, /There are 2 agents.*add_tasks|add_tasks.*There are 2 agents/s);
+  await s.turns.at(-1).end();
+  s.board.tasks = [T(1, { status: 'doing', owner: ann }), T(2, { status: 'doing', owner: bob })];
+  p = wake();
+  assert.deepEqual(heads(p), ['YOUR TASK']);
+  assert.match(p, /YOUR TASK[^\n]*\n#1 task 1\ndetail 1\nPaths: src\/1\n/);
+  assert.match(p, /call finish_task/);
+  assert.match(p, /never work on a task someone else owns.*#2 \[doing\] task 2 - Bob/s);
+  assert.equal(s.crew.list()[0].doing, 'task 1');
+  await s.turns.at(-1).end();
+  s.board.tasks = [T(1, { status: 'review', owner: bob, reviewer: ann, note: 'done it' })];
+  p = wake();
+  assert.deepEqual(heads(p), ['REVIEW THIS TASK']);
+  assert.match(p, /by Bob:\n#1 task 1.*Their note: done it.*Call review_task/s);
+  await s.turns.at(-1).end();
+  s.board.tasks = [T(1, { status: 'done', owner: bob, note: 'built it' })];
+  p = wake('summary');
+  assert.deepEqual(heads(p), ['THE JOB IS DONE']);
+  assert.match(p, /built it/);
+  await s.turns.at(-1).end();
+  assert.deepEqual(heads(wake()), ['Answer the new messages']);
+});
+
+test('crew: tool access lives exactly as long as the turn; the turn knows its agent', async () => {
+  const s = boardSetup('api');
+  s.crew.wake('a1', { from: 'gio', text: 'go', hops: 2 });
+  const [t] = s.turns;
+  assert.deepEqual([...s.open], ['a1']);
+  assert.deepEqual([t.agent.cli, t.agent.providerId, t.team.mcp.token], ['api', 'p', 'tok2']);
+  t.history.push('kept');
+  await t.end();
+  assert.equal(s.open.size, 0);
+  s.crew.wake('a1', { from: 'gio', text: 'more', hops: 0 });
+  assert.deepEqual(s.turns[1].history, ['kept']);
+});
+
+test('crew: idle is only reported when nothing is queued, with the last wake it saw', async () => {
+  const s = boardSetup();
+  s.crew.wake('a1', { from: 'murmur', text: 'one', hops: 0, seq: 5 });
+  s.crew.wake('a1', { from: 'murmur', text: 'two', hops: 0, seq: 6 });
+  await s.turns[0].end();
+  assert.ok(!s.status().some(([x]) => x === 'idle'));
+  await s.turns[1].end();
+  assert.deepEqual(s.status().at(-1), ['idle', 6]);
+  s.crew.wake('a1', { from: 'murmur', text: 'three', hops: 0, seq: 7 });
+  s.crew.stop('a1'); await tick();
+  assert.deepEqual(s.status().at(-1), ['stopped', 7]);
+  s.crew.wake('a1', { from: 'gio', text: '@Ann back to work', hops: 0, seq: 8 });
+  await s.turns.at(-1).end();
+  assert.deepEqual(s.status().at(-1), ['idle', 8]);
+});
+
+test('crew: an agent whose task went to someone else stops; one that finished or handed it over keeps going', async () => {
+  const s = boardSetup(), start = () => { s.board.tasks = [T(1, { status: 'doing', owner: ann })]; s.crew.wake('a1', { from: 'murmur', text: 'x', hops: 0 }); return s.turns.at(-1); };
+  let t = start();
+  s.crew.board({ lead: null, tasks: [T(1, { status: 'review', owner: ann })] });
+  s.crew.board({ lead: null, tasks: [T(1, { status: 'todo', owner: undefined })] });
+  assert.equal(t.stopped, false);
+  await t.end();
+  t = start();
+  const handed = s.crew.act('a1', { op: 'assign', task: 1, to: 'Bob' });
+  s.crew.board({ lead: null, tasks: [T(1, { status: 'doing', owner: ann })] }); // an older broadcast still on its way
+  s.crew.board({ lead: null, tasks: [T(1, { status: 'doing', owner: bob })] });
+  await handed;
+  assert.equal(t.stopped, false);
+  await t.end();
+  t = start();
+  s.crew.board({ lead: null, tasks: [T(1, { status: 'doing', owner: bob })] });
+  assert.equal(t.stopped, true);
+  await tick();
+  assert.equal(s.crew.list()[0].status, 'idle');
+  // Back online: take a freed task back, unless someone else has it by now.
+  t = start();
+  s.crew.board({ lead: null, tasks: [T(1)] }, true);
+  assert.deepEqual([t.stopped, s.ops.at(-1)], [false, ['a1', { op: 'take', task: 1 }]]);
+  s.crew.board({ lead: null, tasks: [T(1, { status: 'doing', owner: bob })] });
+  assert.equal(t.stopped, true);
+});
+
+test('crew: CLIs without MCP use reply lines; a refusal shows in the room; tool agents\' prose is not parsed', async () => {
+  const s = boardSetup('custom');
+  s.crew.wake('a1', { from: 'gio', text: 'go', hops: 0, as: 'job' });
+  assert.equal(s.open.size, 0);
+  const p = s.turns[0].prompt;
+  assert.match(p, /"TASK: <what to do/);
+  assert.doesNotMatch(p, /add_tasks|finish_task|review_task/);
+  s.turns[0].onOut('agent', p); // a CLI that echoes its prompt does not trigger anything
+  assert.deepEqual(s.ops, []);
+  s.fail('#1 belongs to Bob');
+  s.turns[0].onOut('agent', 'TAKE: #1'); await tick();
+  assert.deepEqual(s.ops, [['a1', { op: 'take', task: 1 }]]);
+  assert.ok(s.sent.some(m => m.kind === 'error' && m.text === 'Board: #1 belongs to Bob'));
+  // The turn is over only when the hub has answered, or the next prompt would still show the old board.
+  let answer!: (r: any) => void;
+  s.wait(new Promise(r => { answer = r; }));
+  s.turns[0].onOut('agent', 'FINISH: #1 ok');
+  s.crew.wake('a1', { from: 'gio', text: 'next', hops: 0 });
+  await s.turns[0].end();
+  assert.equal(s.turns.length, 1);
+  answer({ ok: true }); await tick();
+  assert.equal(s.turns.length, 2);
+  const c = boardSetup('claude');
+  c.crew.wake('a1', { from: 'gio', text: 'go', hops: 0 });
+  c.turns[0].onOut('agent', 'TAKE: #1');
+  assert.deepEqual(c.ops, []);
+});
