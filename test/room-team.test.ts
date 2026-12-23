@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync, readdirSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { get } from 'node:http';
+import { createServer, get } from 'node:http';
 import { createPeer } from '../src/room/peer.ts';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'murmur-team-'));
@@ -219,4 +219,39 @@ const call = async (name, a) => { const r = await fetch(cfg.url, { method: 'POST
     assert.equal(A.state().board.tasks[0].status, 'done');
     assert.equal(readFileSync(join(folder, 'a.txt'), 'utf8'), 'made');
   } finally { process.env.PATH = old; await A.close(); }
+});
+
+// Same for a model behind an API key: real key store, real client, real file tools; only the model server is fake.
+test('an API agent splits, builds and sums up a job with a saved key', async () => {
+  const auth = new Set<unknown>(), folder = tmp(), home = tmp();
+  const model = createServer(async (req, res) => {
+    auth.add(req.headers.authorization);
+    if (req.url === '/v1/models') { res.writeHead(200, { 'content-type': 'application/json' }); return void res.end('{"data":[{"id":"fake-coder"}]}'); }
+    let raw = ''; for await (const c of req) raw += c;
+    const { messages } = JSON.parse(raw), ask = messages.findLast((m: any) => m.role === 'user').content as string;
+    const step = messages.length - 1 - messages.findLastIndex((m: any) => m.role === 'user'); // messages since the prompt
+    const tool = (name: string, args: object) => ({ tool_calls: [{ index: 0, id: `c${step}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] });
+    const delta = ask.includes('YOU LEAD') ? step ? { content: 'split' } : tool('add_tasks', { tasks: [{ title: 'one', paths: ['a.txt'] }] })
+      : ask.includes('YOUR TASK') ? step === 0 ? tool('write_file', { path: 'a.txt', content: 'made' }) : step === 2 ? tool('finish_task', { task: 1, note: 'made it' }) : { content: 'built' }
+      : { content: 'all done' };
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.end([{ choices: [{ index: 0, delta }] }, { choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' in delta ? 'tool_calls' : 'stop' }] }].map(x => `data: ${JSON.stringify(x)}\n\n`).join('') + 'data: [DONE]\n\n');
+  });
+  await new Promise<void>(r => model.listen(0, '127.0.0.1', () => r()));
+  const A = await host({ home });
+  try {
+    const { provider } = await post(A, 'saveProvider', { name: 'Fake', style: 'openai', baseUrl: `http://127.0.0.1:${(model.address() as any).port}/v1`, key: KEY });
+    assert.deepEqual((await post(A, 'providerModels', { id: provider.id })).models, ['fake-coder']);
+    await A.api.create({ name: 'gio', room: 'x', folder });
+    await until('connected', () => A.state().room?.connected);
+    await A.api.addAgent({ name: 'Mo', cli: 'api', providerId: provider.id, model: 'fake-coder' });
+    await until('agent here', () => A.state().agents.length === 1);
+    assert.equal(A.state().mine[0].providerId, provider.id);
+    await A.api.job({ text: 'make a file' });
+    await until('summed up', () => A.state().feed.some(e => e.text === 'all done'));
+    assert.deepEqual(A.state().feed.filter(e => ['agent', 'error', 'tool'].includes(e.kind)).map(e => e.text), ['add_tasks', 'split', 'Write a.txt', 'finish_task #1', 'built', 'all done']);
+    assert.equal(readFileSync(join(folder, 'a.txt'), 'utf8'), 'made');
+    assert.deepEqual([...auth], [`Bearer ${KEY}`]);
+    for (const f of readdirSync(home, { recursive: true, withFileTypes: true })) if (f.isFile()) assert.ok(!readFileSync(join(f.parentPath, f.name)).includes(KEY), `${f.name} has the key in plain text`);
+  } finally { await A.close(); model.closeAllConnections(); model.close(); }
 });
