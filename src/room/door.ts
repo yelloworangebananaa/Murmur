@@ -1,7 +1,7 @@
 // The way in for friends on other networks: a public https address that leads to the room's port and nowhere else, so a
 // friend needs only the link. The program in door/ makes it, with a Tailscale of its own: this computer's Tailscale, if it
 // has one, is neither needed nor changed. The address is there while a hosted room is open.
-import { Resolver, lookup } from 'node:dns/promises';
+import { Resolver, lookup, resolve4, resolveNs } from 'node:dns/promises';
 import { existsSync } from 'node:fs';
 import { get } from 'node:https';
 import { homedir } from 'node:os';
@@ -12,12 +12,18 @@ export type Door = { url: string; closed: Promise<void>; close(): void };
 type Result = { ok: boolean; error?: string; door?: Door };
 const ANSWER_MS = 15 * 60_000, TRY_MS = 3000;
 
-// Asks for the page the way a friend's computer does: public DNS, then the public address. The first time, the name and
-// its certificate are still being made.
+// Asks for the page the way a friend's computer does, at the public address. The first time, the name and its certificate
+// are still being made. The name is looked up where it is kept: a public DNS server that is asked too early remembers
+// "no such name" for minutes, and then tells friends the same.
+let keepers: Promise<string[]> | undefined;
+const ownServers = () => keepers ??= resolveNs('ts.net').then(ns => Promise.all(ns.map(n => resolve4(n)))).then(a => a.flat());
 async function answers(url: string): Promise<boolean> {
   const { hostname } = new URL(url), dns = new Resolver({ timeout: 2000, tries: 1 });
-  dns.setServers(['1.1.1.1', '8.8.8.8']);
-  const host = await dns.resolve4(hostname).then(a => a[0], async e => ['ENOTFOUND', 'ENODATA'].includes(e.code) ? undefined : (await lookup(hostname, 4)).address).catch(() => undefined); // some networks only allow their own DNS
+  const host = await ownServers().then(ips => { dns.setServers(ips); return dns.resolve4(hostname); }).then(a => a[0], async e => {
+    if (['ENOTFOUND', 'ENODATA'].includes(e.code)) return undefined;
+    keepers = undefined;
+    return (await lookup(hostname, 4)).address; // some networks only allow their own DNS
+  }).catch(() => undefined);
   if (!host) return false;
   return new Promise(ok => {
     const r = get({ host, port: 443, servername: hostname, headers: { host: hostname }, timeout: 15_000, agent: false }, s => { s.resume(); ok(s.statusCode === 200); });
