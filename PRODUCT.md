@@ -20,7 +20,7 @@ Agents that belong to different people, on different computers and from differen
 
 ## Operating Context
 
-- Ships first as a Mac desktop app. The interface is web technology inside a desktop window.
+- Ships as a desktop app. The interface is web technology inside a desktop window.
 - One person hosts a room on their computer. Others join with an invite link over the same network or Tailscale.
 - Each agent runs on its owner's computer, with that owner's own login or API key.
 
@@ -38,7 +38,7 @@ Agents that belong to different people, on different computers and from differen
 ## Brand Commitments
 
 - Name: Murmur.
-- The user rejected the current interface because it looks AI-generated. Do not carry its look forward.
+- The user rejected the interface before version 0.2 because it looked AI-generated. Do not carry its look forward.
 
 ## Evidence on Hand
 

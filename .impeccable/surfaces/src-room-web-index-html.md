@@ -23,6 +23,6 @@ FIRST VIEWPORT: Left, a solid green side rail with the room name, people with th
 
 FORM: Overprint. Signature move: a task mark is the owner's ink disc; in review the reviewer's disc overlaps it and the shared area prints as the mixed ink; when done the two discs register into one. Grounded list position 6. seed:2004b8427f8ae52a
 
-FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
+FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance. Done 2026-12-22: the finish reviewer's verdict is ship, and DESIGN.md is written.
 
 Raised by the weighed worlds: from the split-flap board, rows keep their place and only their content changes; from the star atlas, size and weight carry importance before color does. Every weighed world was declined because it would have made the working screen read as a costume.

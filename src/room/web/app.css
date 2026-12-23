@@ -5,7 +5,7 @@
 :root {
   color-scheme: light dark;
   --stock: light-dark(#eef2f0, #121715); --sheet: light-dark(#fff, #1a211e); --raise: light-dark(#fff, #222b27);
-  --ink: light-dark(#17211c, #e6eeea); --ink-2: light-dark(#52605a, #9fb0a8); --rule: light-dark(#d5ddd9, #303b36); --edge: light-dark(#8a9992, #64756d);
+  --ink: light-dark(#17211c, #e6eeea); --ink-2: light-dark(#52605a, #9fb0a8); --rule: light-dark(#d5ddd9, #303b36); --edge: light-dark(#7a8982, #70827a);
   --shell: light-dark(#12493a, #0c3529); --shell-2: light-dark(#1c5c4a, #154738); --shell-ink: #f0f8f4; --shell-dim: #b1d2c5;
   --act: light-dark(#12493a, #8fdcbc); --act-ink: light-dark(#fff, #0b231b); --act-hover: light-dark(#0b372b, #aae8cd); --tint: light-dark(#e0ebe6, #26352f);
   --warn: light-dark(#a33a08, #ffa573); --warn-bg: light-dark(#ffede2, #3a2216); --danger: light-dark(#b3261e, #ff9a8f);
@@ -41,7 +41,7 @@ button:disabled { opacity: .5; cursor: default; }
 .primary { background: var(--act); border-color: var(--act); color: var(--act-ink); }
 .primary:hover:not(:disabled), .primary:active:not(:disabled) { background: var(--act-hover); border-color: var(--act-hover); }
 .primary.danger { background: #b3261e; border-color: #b3261e; color: #fff; }
-.primary.danger:hover:not(:disabled) { background: #8f1c16; }
+.primary.danger:is(:hover, :active):not(:disabled) { background: #8f1c16; border-color: #8f1c16; }
 .quiet { border-color: transparent; background: none; color: var(--ink-2); }
 .link { min-height: 0; padding: 2px 0; border: 0; background: none; color: var(--act); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
 .link:hover:not(:disabled) { background: none; text-decoration-thickness: 2px; }

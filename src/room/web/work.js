@@ -71,6 +71,8 @@ function row(t) {
       } }))].filter(Boolean));
   return el('li', { className: `task ${t.status}${t.needsPerson ? ' stuck' : ''}` }, head, body);
 }
+const darkMode = matchMedia('(prefers-color-scheme: dark)'); // the check on a done task picks its color from the theme
+darkMode.addEventListener('change', () => S && tasksView(S));
 export function tasksView(state) {
   S = state;
   const { tasks = [], lead } = S.board ?? {}, box = $('tasks'), left = tasks.filter(t => t.status !== 'done').length;
@@ -92,7 +94,7 @@ export function tasksView(state) {
   job.replaceChildren(el('div', { className: 'job-line' }, el('span', { textContent: `${tasks.length - left} of ${tasks.length} done` }),
     leadName && el('span', { className: 'dim', textContent: `${leadName} leads` }),
     tasks.length > left && el('button', { type: 'button', className: 'link', textContent: 'Clear done', onclick: () => act({ op: 'clear' }) })), strip);
-  keyed(list, tasks.map(t => ({ ...t, ownerInk: inkOf(t.owner?.id), reviewerInk: inkOf(t.reviewer?.id), people: names, waiting: t.after.filter(n => numbers.get(n) && numbers.get(n).status !== 'done') })), t => t.id, row);
+  keyed(list, tasks.map(t => ({ ...t, ownerInk: inkOf(t.owner?.id), reviewerInk: inkOf(t.reviewer?.id), people: names, dark: darkMode.matches, waiting: t.after.filter(n => numbers.get(n) && numbers.get(n).status !== 'done') })), t => t.id, row);
 }
 
 // ---------------- files ----------------

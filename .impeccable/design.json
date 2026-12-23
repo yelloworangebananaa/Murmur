@@ -1,0 +1,892 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-23T03:09:15Z",
+  "title": "Design System: Murmur",
+  "extensions": {
+    "colorMeta": {
+      "green-ink": {
+        "role": "primary",
+        "displayName": "Green Ink",
+        "canonical": "#12493a",
+        "tonalRamp": [
+          "oklch(15% 0.025 171)",
+          "oklch(27% 0.044 171)",
+          "oklch(38% 0.056 171)",
+          "oklch(50% 0.062 171)",
+          "oklch(61% 0.062 171)",
+          "oklch(73% 0.050 171)",
+          "oklch(84% 0.031 171)",
+          "oklch(95% 0.012 171)"
+        ]
+      },
+      "green-ink-dark": {
+        "role": "primary",
+        "displayName": "Green Ink (dark theme)",
+        "canonical": "#8fdcbc",
+        "tonalRamp": [
+          "oklch(15% 0.036 166)",
+          "oklch(27% 0.062 166)",
+          "oklch(38% 0.080 166)",
+          "oklch(50% 0.089 166)",
+          "oklch(61% 0.089 166)",
+          "oklch(73% 0.071 166)",
+          "oklch(84% 0.045 166)",
+          "oklch(95% 0.018 166)"
+        ]
+      },
+      "on-green": {
+        "role": "primary",
+        "displayName": "Text on Green",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.000 149)",
+          "oklch(27% 0.000 149)",
+          "oklch(38% 0.000 149)",
+          "oklch(50% 0.000 149)",
+          "oklch(61% 0.000 149)",
+          "oklch(73% 0.000 149)",
+          "oklch(84% 0.000 149)",
+          "oklch(95% 0.000 149)"
+        ]
+      },
+      "on-green-dark": {
+        "role": "primary",
+        "displayName": "Text on Green (dark theme)",
+        "canonical": "#0b231b",
+        "tonalRamp": [
+          "oklch(15% 0.014 169)",
+          "oklch(27% 0.024 169)",
+          "oklch(38% 0.031 169)",
+          "oklch(50% 0.034 169)",
+          "oklch(61% 0.034 169)",
+          "oklch(73% 0.027 169)",
+          "oklch(84% 0.017 169)",
+          "oklch(95% 0.007 169)"
+        ]
+      },
+      "green-hover": {
+        "role": "primary",
+        "displayName": "Green Ink, Hover",
+        "canonical": "#0b372b",
+        "tonalRamp": [
+          "oklch(15% 0.021 171)",
+          "oklch(27% 0.036 171)",
+          "oklch(38% 0.047 171)",
+          "oklch(50% 0.052 171)",
+          "oklch(61% 0.052 171)",
+          "oklch(73% 0.042 171)",
+          "oklch(84% 0.026 171)",
+          "oklch(95% 0.010 171)"
+        ]
+      },
+      "green-hover-dark": {
+        "role": "primary",
+        "displayName": "Green Ink, Hover (dark theme)",
+        "canonical": "#aae8cd",
+        "tonalRamp": [
+          "oklch(15% 0.029 166)",
+          "oklch(27% 0.051 166)",
+          "oklch(38% 0.066 166)",
+          "oklch(50% 0.073 166)",
+          "oklch(61% 0.073 166)",
+          "oklch(73% 0.059 166)",
+          "oklch(84% 0.037 166)",
+          "oklch(95% 0.015 166)"
+        ]
+      },
+      "shell": {
+        "role": "primary",
+        "displayName": "Shell Green",
+        "canonical": "#12493a",
+        "tonalRamp": [
+          "oklch(15% 0.025 171)",
+          "oklch(27% 0.044 171)",
+          "oklch(38% 0.056 171)",
+          "oklch(50% 0.062 171)",
+          "oklch(61% 0.062 171)",
+          "oklch(73% 0.050 171)",
+          "oklch(84% 0.031 171)",
+          "oklch(95% 0.012 171)"
+        ]
+      },
+      "shell-dark": {
+        "role": "primary",
+        "displayName": "Shell Green (dark theme)",
+        "canonical": "#0c3529",
+        "tonalRamp": [
+          "oklch(15% 0.020 170)",
+          "oklch(27% 0.035 170)",
+          "oklch(38% 0.045 170)",
+          "oklch(50% 0.050 170)",
+          "oklch(61% 0.050 170)",
+          "oklch(73% 0.040 170)",
+          "oklch(84% 0.025 170)",
+          "oklch(95% 0.010 170)"
+        ]
+      },
+      "shell-raised": {
+        "role": "primary",
+        "displayName": "Shell Green, Raised",
+        "canonical": "#1c5c4a",
+        "tonalRamp": [
+          "oklch(15% 0.028 171)",
+          "oklch(27% 0.050 171)",
+          "oklch(38% 0.064 171)",
+          "oklch(50% 0.071 171)",
+          "oklch(61% 0.071 171)",
+          "oklch(73% 0.057 171)",
+          "oklch(84% 0.036 171)",
+          "oklch(95% 0.014 171)"
+        ]
+      },
+      "shell-raised-dark": {
+        "role": "primary",
+        "displayName": "Shell Green, Raised (dark theme)",
+        "canonical": "#154738",
+        "tonalRamp": [
+          "oklch(15% 0.024 170)",
+          "oklch(27% 0.042 170)",
+          "oklch(38% 0.053 170)",
+          "oklch(50% 0.059 170)",
+          "oklch(61% 0.059 170)",
+          "oklch(73% 0.048 170)",
+          "oklch(84% 0.030 170)",
+          "oklch(95% 0.012 170)"
+        ]
+      },
+      "shell-ink": {
+        "role": "primary",
+        "displayName": "Shell Text",
+        "canonical": "#f0f8f4",
+        "tonalRamp": [
+          "oklch(15% 0.004 165)",
+          "oklch(27% 0.007 165)",
+          "oklch(38% 0.009 165)",
+          "oklch(50% 0.010 165)",
+          "oklch(61% 0.010 165)",
+          "oklch(73% 0.008 165)",
+          "oklch(84% 0.005 165)",
+          "oklch(95% 0.002 165)"
+        ]
+      },
+      "shell-dim": {
+        "role": "primary",
+        "displayName": "Shell Quiet Text",
+        "canonical": "#b1d2c5",
+        "tonalRamp": [
+          "oklch(15% 0.016 170)",
+          "oklch(27% 0.028 170)",
+          "oklch(38% 0.036 170)",
+          "oklch(50% 0.039 170)",
+          "oklch(61% 0.039 170)",
+          "oklch(73% 0.032 170)",
+          "oklch(84% 0.020 170)",
+          "oklch(95% 0.008 170)"
+        ]
+      },
+      "spot-blue": {
+        "role": "secondary",
+        "displayName": "Spot Blue",
+        "canonical": "#2f5fd0",
+        "tonalRamp": [
+          "oklch(15% 0.073 264)",
+          "oklch(27% 0.128 264)",
+          "oklch(38% 0.164 264)",
+          "oklch(50% 0.183 264)",
+          "oklch(61% 0.183 264)",
+          "oklch(73% 0.146 264)",
+          "oklch(84% 0.091 264)",
+          "oklch(95% 0.037 264)"
+        ]
+      },
+      "spot-pink": {
+        "role": "secondary",
+        "displayName": "Spot Pink",
+        "canonical": "#ff5c9e",
+        "tonalRamp": [
+          "oklch(15% 0.082 359)",
+          "oklch(27% 0.144 359)",
+          "oklch(38% 0.185 359)",
+          "oklch(50% 0.205 359)",
+          "oklch(61% 0.205 359)",
+          "oklch(73% 0.164 359)",
+          "oklch(84% 0.103 359)",
+          "oklch(95% 0.041 359)"
+        ]
+      },
+      "spot-yellow": {
+        "role": "secondary",
+        "displayName": "Spot Yellow",
+        "canonical": "#ffc917",
+        "tonalRamp": [
+          "oklch(15% 0.069 89)",
+          "oklch(27% 0.121 89)",
+          "oklch(38% 0.155 89)",
+          "oklch(50% 0.172 89)",
+          "oklch(61% 0.172 89)",
+          "oklch(73% 0.138 89)",
+          "oklch(84% 0.086 89)",
+          "oklch(95% 0.034 89)"
+        ]
+      },
+      "spot-teal": {
+        "role": "secondary",
+        "displayName": "Spot Teal",
+        "canonical": "#00a19b",
+        "tonalRamp": [
+          "oklch(15% 0.044 190)",
+          "oklch(27% 0.077 190)",
+          "oklch(38% 0.099 190)",
+          "oklch(50% 0.110 190)",
+          "oklch(61% 0.110 190)",
+          "oklch(73% 0.088 190)",
+          "oklch(84% 0.055 190)",
+          "oklch(95% 0.022 190)"
+        ]
+      },
+      "spot-orange": {
+        "role": "secondary",
+        "displayName": "Spot Orange",
+        "canonical": "#ff7a2e",
+        "tonalRamp": [
+          "oklch(15% 0.073 46)",
+          "oklch(27% 0.128 46)",
+          "oklch(38% 0.164 46)",
+          "oklch(50% 0.182 46)",
+          "oklch(61% 0.182 46)",
+          "oklch(73% 0.146 46)",
+          "oklch(84% 0.091 46)",
+          "oklch(95% 0.036 46)"
+        ]
+      },
+      "spot-violet": {
+        "role": "secondary",
+        "displayName": "Spot Violet",
+        "canonical": "#7b4bc9",
+        "tonalRamp": [
+          "oklch(15% 0.075 297)",
+          "oklch(27% 0.131 297)",
+          "oklch(38% 0.168 297)",
+          "oklch(50% 0.187 297)",
+          "oklch(61% 0.187 297)",
+          "oklch(73% 0.150 297)",
+          "oklch(84% 0.093 297)",
+          "oklch(95% 0.037 297)"
+        ]
+      },
+      "spot-red": {
+        "role": "secondary",
+        "displayName": "Spot Red",
+        "canonical": "#c92a22",
+        "tonalRamp": [
+          "oklch(15% 0.078 29)",
+          "oklch(27% 0.137 29)",
+          "oklch(38% 0.176 29)",
+          "oklch(50% 0.196 29)",
+          "oklch(61% 0.196 29)",
+          "oklch(73% 0.157 29)",
+          "oklch(84% 0.098 29)",
+          "oklch(95% 0.039 29)"
+        ]
+      },
+      "spot-lime": {
+        "role": "secondary",
+        "displayName": "Spot Lime",
+        "canonical": "#8cc63e",
+        "tonalRamp": [
+          "oklch(15% 0.070 130)",
+          "oklch(27% 0.122 130)",
+          "oklch(38% 0.157 130)",
+          "oklch(50% 0.175 130)",
+          "oklch(61% 0.175 130)",
+          "oklch(73% 0.140 130)",
+          "oklch(84% 0.087 130)",
+          "oklch(95% 0.035 130)"
+        ]
+      },
+      "stock": {
+        "role": "neutral",
+        "displayName": "Stock",
+        "canonical": "#eef2f0",
+        "tonalRamp": [
+          "oklch(15% 0.002 165)",
+          "oklch(27% 0.004 165)",
+          "oklch(38% 0.005 165)",
+          "oklch(50% 0.005 165)",
+          "oklch(61% 0.005 165)",
+          "oklch(73% 0.004 165)",
+          "oklch(84% 0.003 165)",
+          "oklch(95% 0.001 165)"
+        ]
+      },
+      "stock-dark": {
+        "role": "neutral",
+        "displayName": "Stock (dark theme)",
+        "canonical": "#121715",
+        "tonalRamp": [
+          "oklch(15% 0.003 169)",
+          "oklch(27% 0.006 169)",
+          "oklch(38% 0.008 169)",
+          "oklch(50% 0.009 169)",
+          "oklch(61% 0.009 169)",
+          "oklch(73% 0.007 169)",
+          "oklch(84% 0.004 169)",
+          "oklch(95% 0.002 169)"
+        ]
+      },
+      "sheet": {
+        "role": "neutral",
+        "displayName": "Sheet",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.000 149)",
+          "oklch(27% 0.000 149)",
+          "oklch(38% 0.000 149)",
+          "oklch(50% 0.000 149)",
+          "oklch(61% 0.000 149)",
+          "oklch(73% 0.000 149)",
+          "oklch(84% 0.000 149)",
+          "oklch(95% 0.000 149)"
+        ]
+      },
+      "sheet-dark": {
+        "role": "neutral",
+        "displayName": "Sheet (dark theme)",
+        "canonical": "#1a211e",
+        "tonalRamp": [
+          "oklch(15% 0.005 168)",
+          "oklch(27% 0.008 168)",
+          "oklch(38% 0.010 168)",
+          "oklch(50% 0.012 168)",
+          "oklch(61% 0.012 168)",
+          "oklch(73% 0.009 168)",
+          "oklch(84% 0.006 168)",
+          "oklch(95% 0.002 168)"
+        ]
+      },
+      "raise": {
+        "role": "neutral",
+        "displayName": "Raise",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.000 149)",
+          "oklch(27% 0.000 149)",
+          "oklch(38% 0.000 149)",
+          "oklch(50% 0.000 149)",
+          "oklch(61% 0.000 149)",
+          "oklch(73% 0.000 149)",
+          "oklch(84% 0.000 149)",
+          "oklch(95% 0.000 149)"
+        ]
+      },
+      "raise-dark": {
+        "role": "neutral",
+        "displayName": "Raise (dark theme)",
+        "canonical": "#222b27",
+        "tonalRamp": [
+          "oklch(15% 0.006 167)",
+          "oklch(27% 0.010 167)",
+          "oklch(38% 0.013 167)",
+          "oklch(50% 0.015 167)",
+          "oklch(61% 0.015 167)",
+          "oklch(73% 0.012 167)",
+          "oklch(84% 0.007 167)",
+          "oklch(95% 0.003 167)"
+        ]
+      },
+      "tint": {
+        "role": "neutral",
+        "displayName": "Tint",
+        "canonical": "#e0ebe6",
+        "tonalRamp": [
+          "oklch(15% 0.005 167)",
+          "oklch(27% 0.009 167)",
+          "oklch(38% 0.012 167)",
+          "oklch(50% 0.013 167)",
+          "oklch(61% 0.013 167)",
+          "oklch(73% 0.011 167)",
+          "oklch(84% 0.007 167)",
+          "oklch(95% 0.003 167)"
+        ]
+      },
+      "tint-dark": {
+        "role": "neutral",
+        "displayName": "Tint (dark theme)",
+        "canonical": "#26352f",
+        "tonalRamp": [
+          "oklch(15% 0.009 168)",
+          "oklch(27% 0.016 168)",
+          "oklch(38% 0.020 168)",
+          "oklch(50% 0.023 168)",
+          "oklch(61% 0.023 168)",
+          "oklch(73% 0.018 168)",
+          "oklch(84% 0.011 168)",
+          "oklch(95% 0.005 168)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#17211c",
+        "tonalRamp": [
+          "oklch(15% 0.007 163)",
+          "oklch(27% 0.012 163)",
+          "oklch(38% 0.015 163)",
+          "oklch(50% 0.017 163)",
+          "oklch(61% 0.017 163)",
+          "oklch(73% 0.014 163)",
+          "oklch(84% 0.009 163)",
+          "oklch(95% 0.003 163)"
+        ]
+      },
+      "ink-dark": {
+        "role": "neutral",
+        "displayName": "Ink (dark theme)",
+        "canonical": "#e6eeea",
+        "tonalRamp": [
+          "oklch(15% 0.004 165)",
+          "oklch(27% 0.007 165)",
+          "oklch(38% 0.009 165)",
+          "oklch(50% 0.010 165)",
+          "oklch(61% 0.010 165)",
+          "oklch(73% 0.008 165)",
+          "oklch(84% 0.005 165)",
+          "oklch(95% 0.002 165)"
+        ]
+      },
+      "ink-2": {
+        "role": "neutral",
+        "displayName": "Second Ink",
+        "canonical": "#52605a",
+        "tonalRamp": [
+          "oklch(15% 0.008 168)",
+          "oklch(27% 0.014 168)",
+          "oklch(38% 0.018 168)",
+          "oklch(50% 0.020 168)",
+          "oklch(61% 0.020 168)",
+          "oklch(73% 0.016 168)",
+          "oklch(84% 0.010 168)",
+          "oklch(95% 0.004 168)"
+        ]
+      },
+      "ink-2-dark": {
+        "role": "neutral",
+        "displayName": "Second Ink (dark theme)",
+        "canonical": "#9fb0a8",
+        "tonalRamp": [
+          "oklch(15% 0.009 166)",
+          "oklch(27% 0.015 166)",
+          "oklch(38% 0.020 166)",
+          "oklch(50% 0.022 166)",
+          "oklch(61% 0.022 166)",
+          "oklch(73% 0.018 166)",
+          "oklch(84% 0.011 166)",
+          "oklch(95% 0.004 166)"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Rule",
+        "canonical": "#d5ddd9",
+        "tonalRamp": [
+          "oklch(15% 0.004 165)",
+          "oklch(27% 0.007 165)",
+          "oklch(38% 0.009 165)",
+          "oklch(50% 0.010 165)",
+          "oklch(61% 0.010 165)",
+          "oklch(73% 0.008 165)",
+          "oklch(84% 0.005 165)",
+          "oklch(95% 0.002 165)"
+        ]
+      },
+      "rule-dark": {
+        "role": "neutral",
+        "displayName": "Rule (dark theme)",
+        "canonical": "#303b36",
+        "tonalRamp": [
+          "oklch(15% 0.007 166)",
+          "oklch(27% 0.012 166)",
+          "oklch(38% 0.015 166)",
+          "oklch(50% 0.017 166)",
+          "oklch(61% 0.017 166)",
+          "oklch(73% 0.014 166)",
+          "oklch(84% 0.009 166)",
+          "oklch(95% 0.003 166)"
+        ]
+      },
+      "edge": {
+        "role": "neutral",
+        "displayName": "Edge",
+        "canonical": "#7a8982",
+        "tonalRamp": [
+          "oklch(15% 0.008 166)",
+          "oklch(27% 0.014 166)",
+          "oklch(38% 0.018 166)",
+          "oklch(50% 0.020 166)",
+          "oklch(61% 0.020 166)",
+          "oklch(73% 0.016 166)",
+          "oklch(84% 0.010 166)",
+          "oklch(95% 0.004 166)"
+        ]
+      },
+      "edge-dark": {
+        "role": "neutral",
+        "displayName": "Edge (dark theme)",
+        "canonical": "#70827a",
+        "tonalRamp": [
+          "oklch(15% 0.009 165)",
+          "oklch(27% 0.017 165)",
+          "oklch(38% 0.021 165)",
+          "oklch(50% 0.024 165)",
+          "oklch(61% 0.024 165)",
+          "oklch(73% 0.019 165)",
+          "oklch(84% 0.012 165)",
+          "oklch(95% 0.005 165)"
+        ]
+      },
+      "warn": {
+        "role": "status",
+        "displayName": "Warn",
+        "canonical": "#a33a08",
+        "tonalRamp": [
+          "oklch(15% 0.059 40)",
+          "oklch(27% 0.104 40)",
+          "oklch(38% 0.134 40)",
+          "oklch(50% 0.149 40)",
+          "oklch(61% 0.149 40)",
+          "oklch(73% 0.119 40)",
+          "oklch(84% 0.074 40)",
+          "oklch(95% 0.030 40)"
+        ]
+      },
+      "warn-dark": {
+        "role": "status",
+        "displayName": "Warn (dark theme)",
+        "canonical": "#ffa573",
+        "tonalRamp": [
+          "oklch(15% 0.050 49)",
+          "oklch(27% 0.088 49)",
+          "oklch(38% 0.113 49)",
+          "oklch(50% 0.125 49)",
+          "oklch(61% 0.125 49)",
+          "oklch(73% 0.100 49)",
+          "oklch(84% 0.063 49)",
+          "oklch(95% 0.025 49)"
+        ]
+      },
+      "warn-bg": {
+        "role": "status",
+        "displayName": "Warn Field",
+        "canonical": "#ffede2",
+        "tonalRamp": [
+          "oklch(15% 0.010 54)",
+          "oklch(27% 0.017 54)",
+          "oklch(38% 0.022 54)",
+          "oklch(50% 0.025 54)",
+          "oklch(61% 0.025 54)",
+          "oklch(73% 0.020 54)",
+          "oklch(84% 0.012 54)",
+          "oklch(95% 0.005 54)"
+        ]
+      },
+      "warn-bg-dark": {
+        "role": "status",
+        "displayName": "Warn Field (dark theme)",
+        "canonical": "#3a2216",
+        "tonalRamp": [
+          "oklch(15% 0.017 47)",
+          "oklch(27% 0.030 47)",
+          "oklch(38% 0.038 47)",
+          "oklch(50% 0.043 47)",
+          "oklch(61% 0.043 47)",
+          "oklch(73% 0.034 47)",
+          "oklch(84% 0.021 47)",
+          "oklch(95% 0.009 47)"
+        ]
+      },
+      "danger": {
+        "role": "status",
+        "displayName": "Danger",
+        "canonical": "#b3261e",
+        "tonalRamp": [
+          "oklch(15% 0.071 29)",
+          "oklch(27% 0.125 29)",
+          "oklch(38% 0.160 29)",
+          "oklch(50% 0.178 29)",
+          "oklch(61% 0.178 29)",
+          "oklch(73% 0.143 29)",
+          "oklch(84% 0.089 29)",
+          "oklch(95% 0.036 29)"
+        ]
+      },
+      "danger-dark": {
+        "role": "status",
+        "displayName": "Danger (dark theme)",
+        "canonical": "#ff9a8f",
+        "tonalRamp": [
+          "oklch(15% 0.049 27)",
+          "oklch(27% 0.086 27)",
+          "oklch(38% 0.111 27)",
+          "oklch(50% 0.123 27)",
+          "oklch(61% 0.123 27)",
+          "oklch(73% 0.098 27)",
+          "oklch(84% 0.061 27)",
+          "oklch(95% 0.025 27)"
+        ]
+      },
+      "danger-deep": {
+        "role": "status",
+        "displayName": "Danger, Deep",
+        "canonical": "#8f1c16",
+        "tonalRamp": [
+          "oklch(15% 0.061 29)",
+          "oklch(27% 0.106 29)",
+          "oklch(38% 0.136 29)",
+          "oklch(50% 0.151 29)",
+          "oklch(61% 0.151 29)",
+          "oklch(73% 0.121 29)",
+          "oklch(84% 0.076 29)",
+          "oklch(95% 0.030 29)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The home headline only."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Dialog titles."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Names and section heads."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Messages and fields."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Buttons and field labels."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Help, task sublines, steps and notes."
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "The file viewer."
+      }
+    },
+    "shadows": [
+      {
+        "name": "jump",
+        "value": "0 4px 14px rgb(0 0 0 / .16)",
+        "purpose": "The \"New messages\" button."
+      },
+      {
+        "name": "menu",
+        "value": "0 8px 24px rgb(0 0 0 / .16)",
+        "purpose": "The mention list."
+      },
+      {
+        "name": "toast",
+        "value": "0 8px 28px rgb(0 0 0 / .28)",
+        "purpose": "Short messages at the bottom of the window."
+      },
+      {
+        "name": "dialog",
+        "value": "0 24px 64px rgb(0 0 0 / .28)",
+        "purpose": "Dialogs, over a green-black backdrop (`rgb(10 30 23 / .45)`) with no blur."
+      }
+    ],
+    "motion": [
+      {
+        "name": "control",
+        "value": ".15s ease",
+        "purpose": "Button color changes."
+      },
+      {
+        "name": "toast",
+        "value": ".18s ease",
+        "purpose": "Toast fade and rise."
+      },
+      {
+        "name": "strip",
+        "value": ".25s ease",
+        "purpose": "Job strip opacity."
+      },
+      {
+        "name": "overprint",
+        "value": ".45s cubic-bezier(.16, 1, .3, 1)",
+        "purpose": "Task mark discs moving in review and done."
+      },
+      {
+        "name": "register",
+        "value": ".9s cubic-bezier(.16, 1, .3, 1)",
+        "purpose": "The home print sliding into place once."
+      },
+      {
+        "name": "line-fade",
+        "value": "1.6s ease",
+        "purpose": "Changed code lines fading, after a 1.2s hold."
+      },
+      {
+        "name": "reduced",
+        "value": "none",
+        "purpose": "With reduced motion, all animations and transitions are off."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "compact",
+        "value": "1080px"
+      },
+      {
+        "name": "stacked",
+        "value": "760px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "The default action.",
+      "html": "<button class=\"ds-btn\">Open again</button>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:34px;padding:5px 13px;border:1px solid var(--edge);border-radius:6px;font:550 14px/1.3 var(--sans);color:var(--ink);background:var(--raise);cursor:pointer;transition:background .15s,border-color .15s,color .15s}.ds-btn:focus-visible{outline:2px solid var(--act);outline-offset:2px}.ds-btn:disabled{opacity:.5;cursor:default}.ds-btn:hover:not(:disabled){background:var(--tint);border-color:var(--ink-2)}.ds-btn:active:not(:disabled){background:var(--rule)}"
+    },
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The main action of a form, the composer or a dialog.",
+      "html": "<button class=\"ds-primary\">Send</button>",
+      "css": ".ds-primary{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:34px;padding:5px 13px;border:1px solid var(--edge);border-radius:6px;font:550 14px/1.3 var(--sans);color:var(--ink);background:var(--raise);cursor:pointer;transition:background .15s,border-color .15s,color .15s}.ds-primary:focus-visible{outline:2px solid var(--act);outline-offset:2px}.ds-primary:disabled{opacity:.5;cursor:default}.ds-primary{background:var(--act);border-color:var(--act);color:var(--act-ink)}.ds-primary:is(:hover,:active):not(:disabled){background:var(--act-hover);border-color:var(--act-hover)}"
+    },
+    {
+      "name": "Quiet Button",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "Removing or leaving, beside stronger actions.",
+      "html": "<button class=\"ds-quiet\">Remove</button>",
+      "css": ".ds-quiet{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:34px;padding:5px 13px;border:1px solid var(--edge);border-radius:6px;font:550 14px/1.3 var(--sans);color:var(--ink);background:var(--raise);cursor:pointer;transition:background .15s,border-color .15s,color .15s}.ds-quiet:focus-visible{outline:2px solid var(--act);outline-offset:2px}.ds-quiet:disabled{opacity:.5;cursor:default}.ds-quiet{border-color:transparent;background:none;color:var(--ink-2)}.ds-quiet:hover{background:var(--tint);border-color:var(--ink-2)}"
+    },
+    {
+      "name": "Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "A label above, help below.",
+      "html": "<label class=\"ds-field\">Room name<input placeholder=\"Uses the folder name\"></label>",
+      "css": ".ds-field{display:grid;gap:5px;font:550 14px/1.5 var(--sans);color:var(--ink)}.ds-field input{width:100%;box-sizing:border-box;min-height:36px;padding:6px 10px;border:1px solid var(--edge);border-radius:6px;font:400 15px/1.4 var(--sans);color:var(--ink);background:var(--raise)}.ds-field input::placeholder{color:var(--ink-2);opacity:1}.ds-field input:focus-visible{outline:2px solid var(--act);outline-offset:-1px;border-color:var(--act)}"
+    },
+    {
+      "name": "Segmented Control",
+      "kind": "nav",
+      "refersTo": "segment",
+      "description": "Two choices. The selected part is raised.",
+      "html": "<div class=\"ds-seg\" role=\"radiogroup\" aria-label=\"Send as\"><button role=\"radio\" aria-checked=\"true\">Team task</button><button role=\"radio\" aria-checked=\"false\">Message</button></div>",
+      "css": ".ds-seg{display:inline-grid;grid-auto-flow:column;grid-auto-columns:1fr;padding:3px;gap:3px;border-radius:9px;background:var(--tint)}.ds-seg button{min-height:28px;padding:2px 11px;border:1px solid transparent;border-radius:6px;background:none;font:550 13px/1.3 var(--sans);color:var(--ink);cursor:pointer}.ds-seg button:hover{border-color:var(--ink-2)}.ds-seg button[aria-checked=true]{background:var(--raise);border-color:var(--edge)}.ds-seg button:focus-visible{outline:2px solid var(--act);outline-offset:2px}"
+    },
+    {
+      "name": "Tabs",
+      "kind": "nav",
+      "description": "Tasks and Files in the work pane.",
+      "html": "<div class=\"ds-tabs\" role=\"tablist\" aria-label=\"Work\"><button role=\"tab\" aria-selected=\"true\">Tasks <span>5</span></button><button role=\"tab\" aria-selected=\"false\">Files</button></div>",
+      "css": ".ds-tabs{display:flex;gap:20px;padding:0 18px;border-bottom:1px solid var(--rule);background:var(--stock)}.ds-tabs button{display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:0 2px;border:0;border-block:3px solid transparent;background:none;color:var(--ink-2);font:550 15px/1.3 var(--sans);cursor:pointer}.ds-tabs button:hover{color:var(--ink)}.ds-tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--act)}.ds-tabs button:focus-visible{outline:2px solid var(--act);outline-offset:2px}.ds-tabs span{min-width:20px;box-sizing:border-box;padding:1px 6px;border-radius:10px;background:var(--tint);font-size:12px;font-variant-numeric:tabular-nums}"
+    },
+    {
+      "name": "Person and Agent Badges",
+      "kind": "chip",
+      "refersTo": "person-badge",
+      "description": "A person is a disc. Their agents are rounded squares in the same ink.",
+      "html": "<div class=\"ds-badges\"><span class=\"ds-who\" style=\"--ink-c:#2f5fd0;--ink-t:#fff\">G</span><span class=\"ds-who ds-agent\" style=\"--ink-c:#2f5fd0;--ink-t:#fff\">Cl</span><span class=\"ds-who ds-agent\" style=\"--ink-c:#2f5fd0;--ink-t:#fff\">Co</span><span class=\"ds-who\" style=\"--ink-c:#ff5c9e;--ink-t:#10130f\">M</span><span class=\"ds-who ds-agent\" style=\"--ink-c:#ff5c9e;--ink-t:#10130f\">Mi</span></div>",
+      "css": ".ds-badges{display:flex;gap:10px}.ds-who{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--ink-c);color:var(--ink-t);font:700 14px/1 var(--sans)}.ds-agent{border-radius:5px}"
+    },
+    {
+      "name": "Task Marks",
+      "kind": "custom",
+      "description": "Up next, working, in review, done. Overlapping inks print mixed.",
+      "html": "<div class=\"ds-marks\"><span class=\"ds-mark ds-free\"></span><span class=\"ds-mark\"><i style=\"--ink-c:#ff5c9e;--ink-t:#10130f\"></i></span><span class=\"ds-mark ds-review\"><i style=\"--ink-c:#ff5c9e;--ink-t:#10130f\"></i><i style=\"--ink-c:#2f5fd0;--ink-t:#fff\"></i></span><span class=\"ds-mark ds-done\"><i style=\"--ink-c:#2f5fd0;--ink-t:#fff\"></i><i style=\"--ink-c:#ff5c9e;--ink-t:#10130f\"></i><svg viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path d=\"M3.5 8.5l3 3 6-7\"/></svg></span></div>",
+      "css": ".ds-marks{display:flex;gap:16px;padding:12px;background:var(--stock)}.ds-mark{position:relative;width:44px;height:28px;isolation:isolate}.ds-mark i{position:absolute;top:0;left:8px;width:28px;height:28px;border-radius:50%;background:var(--ink-c);mix-blend-mode:var(--blend);transition:transform .45s cubic-bezier(.16,1,.3,1)}.ds-free::before{content:\"\";position:absolute;top:0;left:8px;width:28px;height:28px;border-radius:50%;box-sizing:border-box;border:1.5px dashed var(--edge)}.ds-review i:nth-of-type(1){transform:translateX(-8px)}.ds-review i:nth-of-type(2){transform:translateX(8px)}.ds-mark svg{position:absolute;left:14px;top:6px;width:16px;height:16px;fill:none;stroke:light-dark(#fff,#10130f);stroke-width:2.25;stroke-linecap:round;stroke-linejoin:round}@media(prefers-reduced-motion:reduce){.ds-mark i{transition:none}}"
+    },
+    {
+      "name": "Job Strip",
+      "kind": "custom",
+      "description": "One piece per task: done, in review, working, needs you, up next.",
+      "html": "<div class=\"ds-strip\" role=\"img\" aria-label=\"1 of 5 tasks done\"><i style=\"--ink-c:#2f5fd0;--ink-t:#fff\"></i><i class=\"ds-rev\" style=\"--ink-c:#ff5c9e;--ink-t:#10130f\"></i><i class=\"ds-doing\" style=\"--ink-c:#2f5fd0;--ink-t:#fff\"></i><i class=\"ds-stuck\"></i><i class=\"ds-todo\"></i></div>",
+      "css": ".ds-strip{display:flex;gap:2px;height:10px;min-width:240px}.ds-strip i{flex:1;background:var(--ink-c);transition:opacity .25s}.ds-strip .ds-rev{opacity:.75}.ds-strip .ds-doing{opacity:.45}.ds-strip .ds-stuck{background:var(--warn)}.ds-strip .ds-todo{background:none;box-shadow:inset 0 0 0 1px var(--edge)}"
+    },
+    {
+      "name": "Composer",
+      "kind": "input",
+      "refersTo": "composer",
+      "description": "One box for the text and Send. The box shows focus.",
+      "html": "<form class=\"ds-say\" onsubmit=\"return false\"><textarea rows=\"1\" aria-label=\"Message\" placeholder=\"What should the team build?\"></textarea><div><button>Send</button></div></form>",
+      "css": ".ds-say{padding:10px;border:1px solid var(--edge);border-radius:10px;background:var(--raise)}.ds-say:focus-within{border-color:var(--act);outline:1px solid var(--act)}.ds-say textarea{display:block;box-sizing:border-box;width:100%;min-height:34px;padding:4px 6px;border:0;outline:none;resize:none;background:none;color:var(--ink);font:400 16px/1.4 var(--sans)}.ds-say textarea::placeholder{color:var(--ink-2);opacity:1}.ds-say div{display:flex;justify-content:flex-end;margin-top:8px}.ds-say button{min-width:72px;min-height:34px;padding:5px 13px;border:1px solid var(--act);border-radius:6px;background:var(--act);color:var(--act-ink);font:550 14px/1.3 var(--sans);cursor:pointer;transition:background .15s}.ds-say button:hover{background:var(--act-hover)}.ds-say button:focus-visible{outline:2px solid var(--act);outline-offset:2px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Overprint",
+    "overview": "Murmur looks like a two-ink stencil print. The paper is cool white, the shell is one deep green, and the bright colors belong to people. Each person in a room gets one flat ink. Their agents print in the same ink, so one look at a color says whose work it is.\n\nWhen two inks meet, they mix, and that means something. A task in review shows the owner's disc overlapped by the reviewer's disc. When the task is done, the two discs line up into one mixed ink with a check on it.\n\nThe rest stays quiet. This is a tool people keep open beside an editor for hours, so the layout is dense, the type is highly legible, and the surfaces are plain. Light and dark follow the system; there is no switch in the app.",
+    "keyCharacteristics": [
+      "One green for the shell and for actions, eight spot inks for people.",
+      "People are discs. Agents are rounded squares in their owner's ink.",
+      "Shared work prints the mixed ink.",
+      "Flat color fields, with no gradients and no glow. Only things that float have a shadow.",
+      "One type family, and its mono only for code, paths and addresses."
+    ],
+    "rules": [
+      {
+        "name": "The Ink Belongs To People Rule",
+        "body": "A spot ink in the working room means a person or something they or their agents did. Exceptions in the build: spot-yellow also marks the word \"Lead\", focus rings on the rail and selected text, and the home print uses blue, pink and yellow as decoration.",
+        "section": "colors"
+      },
+      {
+        "name": "The Mixed Ink Rule",
+        "body": "Overlapping inks multiply in light and screen in dark, so the shared area is darker on white and brighter on black. The home print is the exception: it keeps light paper and multiplies in both themes.",
+        "section": "colors"
+      },
+      {
+        "name": "The Words Too Rule",
+        "body": "Color is never the only sign. A task also has a state word and a line that names who is on it, a badge has letters, and an edited file has a name tag.",
+        "section": "colors"
+      },
+      {
+        "name": "The Mono Means Code Rule",
+        "body": "Mono is only for code, paths and addresses. Times, counts and numbers use the sans, with tabular figures where they line up.",
+        "section": "typography"
+      },
+      {
+        "name": "The Sentence Case Rule",
+        "body": "Labels are plain words in sentence case. Nothing is set in small tracked capitals.",
+        "section": "typography"
+      },
+      {
+        "name": "The Only Floating Things Cast Shadows Rule",
+        "body": "Rows, fields, buttons, the composer and the panes have none.",
+        "section": "elevation & depth"
+      }
+    ],
+    "dos": [
+      "Do give an agent its owner's ink, never one of its own.",
+      "Do keep people round and agents square wherever a badge appears.",
+      "Do let the browser mix overlapping inks: multiply in light, screen in dark. Use the matching math only to pick the check's color.",
+      "Do pick white or near-black letters by contrast for each ink.",
+      "Do write the state in words beside every mark.",
+      "Do set both a light and a dark value for each new surface or text color.",
+      "Do check new screens at 900 by 600."
+    ],
+    "donts": [
+      "Don't use a spot ink for a new button, state or decoration in the room. The yellow on the rail and on selected text is the existing exception.",
+      "Don't add gradients or glow. The fields are flat.",
+      "Don't put a shadow on something that does not float.",
+      "Don't use mono for labels, times or numbers.",
+      "Don't put tasks or messages in cards. They are rows.",
+      "Don't use Warn for decoration. It means a person should look."
+    ]
+  }
+}
