@@ -21,6 +21,7 @@
   "dependencies": {
     "@highlightjs/cdn-assets": "^11.12.0",
     "@modelcontextprotocol/sdk": "^1.32.1",
+    "node-diff3": "^4.0.0",
     "shell-quote": "^1.12.0",
     "ws": "^8.22.0",
     "zod": "^4.6.7"

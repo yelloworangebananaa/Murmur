@@ -1,9 +1,6 @@
 // One room's domain, no sockets: live files (3-way merge when two people edit the same file at once), the shared
 // feed where humans and agents talk, and who is here. Every method returns addressed messages for the hub to deliver.
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
-import { execFileSync } from 'node:child_process';
+import { diff3Merge, diffComm } from 'node-diff3';
 import { newId, sha256, sanitize, safeRelPath, denied } from '../shared.ts';
 import { okHops, type Ev, type AgentInfo, type Hello, type HubMsg, type PeerMsg } from './wire.ts';
 
@@ -27,19 +24,29 @@ export const blockedPath = (p: string) => {
   return parts.some(x => BLOCKED.has(x) || x.includes(':')) || denied(parts.join('/'));
 };
 
-// Three-way merge text with git; null for binary or when git fails. Conflicts come back with markers.
+// Three-way merge of text, line by line; null for binary. Conflicts come back with the same markers `git merge-file`
+// writes, without needing git. latin1 keeps every byte as it was, whatever the file's encoding.
+const rows = (b: Buffer) => b.toString('latin1').split(/(?<=\n)/).filter(Boolean);
 export function merge3(cur: Buffer, base: Buffer, inc: Buffer): { out: Buffer; clean: boolean } | null {
   if ([cur, base, inc].some(b => b.includes(0))) return null;
-  const d = mkdtempSync(join(tmpdir(), 'murmur-merge-'));
-  try {
-    const f = [cur, base, inc].map((b, i) => { const p = join(d, String(i)); writeFileSync(p, b); return p; });
-    // ponytail: sync call blocks the hub for up to 3 s on a pathological merge; go async if that ever bites.
-    const opt = { timeout: 3000, maxBuffer: 4 * MAX_FILE, stdio: 'pipe' as const };
-    let res: { out: Buffer; clean: boolean } | null;
-    try { res = { out: execFileSync('git', ['merge-file', '-p', '-L', 'theirs', '-L', 'base', '-L', 'yours', ...f], opt), clean: true }; }
-    catch (e: any) { res = e.status > 0 && e.status < 128 && e.stdout ? { out: e.stdout, clean: false } : null; }
-    return res && res.out.length <= MAX_FILE ? res : null;
-  } finally { rmSync(d, { recursive: true, force: true }); }
+  let clean = true;
+  const nl = (s: string) => !s || s.endsWith('\n') ? s : s + '\n';
+  const mark = (a: string[], b: string[]) => { clean = false; return `<<<<<<< theirs\n${nl(a.join(''))}=======\n${nl(b.join(''))}>>>>>>> yours\n`; };
+  const out = diff3Merge(rows(cur), rows(base), rows(inc)).map(r => {
+    if (r.ok) return r.ok.join('');
+    // Lines both sides agree on stay outside the markers, except short gaps between two conflicts (same rule as git).
+    let text = '', a: string[] = [], b: string[] = [];
+    const parts = diffComm(r.conflict.a, r.conflict.b);
+    parts.forEach((p, i) => {
+      if (!p.common) { a.push(...p.buffer1); b.push(...p.buffer2); return; }
+      if (a.length + b.length && i < parts.length - 1 && (p.common.length <= 3 || !/[A-Za-z0-9]/.test(p.common.join('')))) { a.push(...p.common); b.push(...p.common); return; }
+      if (a.length + b.length) text += mark(a, b);
+      a = []; b = []; text += p.common.join('');
+    });
+    return a.length + b.length ? text + mark(a, b) : text;
+  }).join('');
+  const buf = Buffer.from(out, 'latin1');
+  return buf.length <= MAX_FILE ? { out: buf, clean } : null;
 }
 
 export class Room {
