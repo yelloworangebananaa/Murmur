@@ -10,7 +10,7 @@ import { spawnChild } from '../claude.ts';
 
 export type Door = { url: string; closed: Promise<void>; close(): void };
 type Result = { ok: boolean; error?: string; door?: Door };
-const OPEN_MS = 15 * 60_000, TRY_MS = 3000;
+const ANSWER_MS = 15 * 60_000, TRY_MS = 3000;
 
 // Asks for the page the way a friend's computer does: public DNS, then the public address. The first time, the name and
 // its certificate are still being made.
@@ -27,13 +27,12 @@ async function answers(url: string): Promise<boolean> {
 
 // program: the command, to which the port is added. It ends when its input closes, so also when Overprint crashes.
 // onLine also gets the pages where the person logs in to Tailscale and allows Funnel, which is needed once.
-export function openDoor(program: string[], port: number, onLine: (l: string) => void, o = { answers, tryMs: TRY_MS }): { done: Promise<Result>; stop(): void } {
+export function openDoor(program: string[], port: number, onLine: (l: string) => void, o = { answers, tryMs: TRY_MS, answerMs: ANSWER_MS }): { done: Promise<Result>; stop(): void } {
   if (!existsSync(program[0])) return { done: Promise.resolve({ ok: false, error: 'this copy of Overprint was built without the part that does this. Download the app, or run "npm run door"' }), stop() {} };
-  let rest = '', problem = '', stopped = false, found = false, settle!: (r: Result) => void;
+  let rest = '', problem = '', stopped = false, found = false, late: NodeJS.Timeout | undefined, settle!: (r: Result) => void;
   const done = new Promise<Result>(r => { settle = r; });
   const child = spawnChild([...program, String(port)], { cwd: homedir(), env: process.env }, { out: read, err: s => { problem = (problem + s).slice(-2000); }, error: e => settle({ ok: false, error: e.message }), close() {} });
   const close = () => { stopped = true; clearTimeout(late); child.end(); void child.kill(); };
-  const late = setTimeout(() => { settle({ ok: false, error: found ? 'the new web address does not answer yet; try again in a few minutes' : 'nobody logged in to Tailscale in time' }); close(); }, OPEN_MS);
   child.exited.then(() => { clearTimeout(late); settle({ ok: false, error: stopped ? 'cancelled' : sanitize(problem.trim().split('\n').at(-1) || 'Tailscale could not open the room', 500) }); stopped = true; });
   function read(s: string) {
     const all = (rest + s).split(/\r?\n/);
@@ -46,6 +45,8 @@ export function openDoor(program: string[], port: number, onLine: (l: string) =>
   }
   async function wait(url: string) {
     found = true;
+    // Only now: a login page belongs to this run of the program, so while a person may still use it, the program has to live.
+    late = setTimeout(() => { settle({ ok: false, error: 'the new web address does not answer yet; try again in a few minutes' }); close(); }, o.answerMs);
     onLine('Checking that friends can reach it. The first time, this can take a few minutes');
     while (!stopped && !await o.answers(url)) await new Promise(r => setTimeout(r, o.tryMs));
     if (stopped) return;

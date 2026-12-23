@@ -10,10 +10,10 @@ import { openDoor } from '../src/room/door.ts';
 const ADDRESS = 'https://room-ab12cd34ef.tail1.ts.net', LOGIN = 'https://login.tailscale.com/a/1', ALLOW = 'https://login.tailscale.com/f/funnel?node=n1';
 const LIVE = `process.stdin.resume().on('end', () => process.exit(0));`; // like the real one, it ends when its input closes
 // js is the program; answers says whether a friend gets through.
-function door(js: string, answers = async (_url: string) => true) {
+function door(js: string, answers = async (_url: string) => true, answerMs = 60_000) {
   const dir = mkdtempSync(join(tmpdir(), 'overprint-door-')), file = join(dir, 'door.cjs'), lines: string[] = [];
   writeFileSync(file, js);
-  return { dir, lines, clean: () => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }), run: openDoor([process.execPath, file, 'state'], 7440, l => lines.push(l), { answers, tryMs: 5 }) };
+  return { dir, lines, clean: () => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }), run: openDoor([process.execPath, file, 'state'], 7440, l => lines.push(l), { answers, tryMs: 5, answerMs }) };
 }
 
 test('the door shows the pages to log in and allow it, and is open only when a friend would get through', async () => {
@@ -38,6 +38,14 @@ test('the door passes on what went wrong, and can be stopped while it waits', as
     assert.deepEqual(await slow.run.done, { ok: false, error: 'cancelled' });
     assert.match((await openDoor([join(slow.dir, 'missing')], 1, () => {}).done).error!, /Download the app/);
   } finally { no.clean(); slow.clean(); }
+});
+
+test('a slow login is waited for; only an address that never answers is given up', async () => {
+  const d = door(`${LIVE} console.log('page ${LOGIN}'); setTimeout(() => console.log('url ${ADDRESS}'), 600);`, async () => false, 200); // the login takes longer than answerMs
+  try {
+    assert.match((await d.run.done).error!, /does not answer yet/);
+    assert.match(d.lines.at(-1)!, /^Checking/); // it got as far as the address
+  } finally { d.clean(); }
 });
 
 test('the web address is gone when Overprint is killed', async () => {
