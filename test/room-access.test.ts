@@ -1,22 +1,30 @@
 // Agent shell access: off by default (no shell, so no running tests or scripts); "full access" is a per-agent opt-in.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { launch } from '../src/room/agent.ts';
 import { createCrew, type Turn } from '../src/room/crew.ts';
 
+process.env.CODEX_HOME = mkdtempSync(join(tmpdir(), 'murmur-codex-')); // not the developer's own defaults
+// Every claude and codex turn leaves the owner's MCP servers, plugins, connectors and hooks out.
+const CLAUDE_ONLY = ['--setting-sources=', '--strict-mcp-config'];
+const CODEX_ONLY = ['--ignore-user-config', '-c', 'features.apps=false', '-c', 'features.plugins=false', '-c', 'features.hooks=false'];
+const NO_SHELL = '--disallowedTools=Bash,PowerShell,Monitor,SendMessage,RemoteTrigger,SavePlugin';
 const def = (cli: string, cmd = '', fullAccess?: boolean) => ({ id: 'a', name: 'A', cli, cmd, fullAccess });
 
 test('launch: claude has no shell by default, skips permission checks with full access', () => {
   const off = launch(def('claude', 'claude -p'));
   assert.match(off.template, /^claude -p --output-format stream-json/);
-  assert.deepEqual(off.extra, ['--permission-mode', 'acceptEdits', '--disallowedTools=Bash']);
-  assert.deepEqual(launch(def('claude', '', true)).extra, ['--permission-mode', 'bypassPermissions']);
+  assert.deepEqual(off.extra, ['--permission-mode', 'acceptEdits', NO_SHELL, ...CLAUDE_ONLY]);
+  assert.deepEqual(launch(def('claude', '', true)).extra, ['--permission-mode', 'bypassPermissions', ...CLAUDE_ONLY]);
   assert.deepEqual(launch({ ...def('claude'), model: 'opus' }).extra.slice(0, 2), ['--model', 'opus']);
 });
 
 test('launch: other CLIs map to their own switches; presets ignore a stale stored command', () => {
-  assert.deepEqual(launch(def('codex')).extra, ['--sandbox', 'workspace-write']);
-  assert.deepEqual(launch(def('codex', '', true)).extra, ['--dangerously-bypass-approvals-and-sandbox']);
+  assert.deepEqual(launch(def('codex')).extra, ['--sandbox', 'workspace-write', '--ignore-rules', '-c', 'shell_environment_policy.ignore_default_excludes=false', ...CODEX_ONLY]);
+  assert.deepEqual(launch(def('codex', '', true)).extra, ['--dangerously-bypass-approvals-and-sandbox', ...CODEX_ONLY]);
   const g = launch(def('gemini', 'gemini --yolo')); // saved before access existed
   assert.doesNotMatch(g.template, /--yolo/);
   assert.deepEqual(g.extra, ['--approval-mode', 'auto_edit']);
@@ -33,5 +41,26 @@ test('crew: turns launch with the agent\'s access', async () => {
   const crew = createCrew({ turn, send: () => {}, room: () => ({ name: 'r', peers: [], agents: [], feed: [], cwd: '/x' }) });
   crew.load([def('claude', 'claude -p', true)]);
   crew.wake('a', { from: 'gio', text: 'go', hops: 0 });
-  assert.deepEqual(seen[0].extra, ['--permission-mode', 'bypassPermissions']);
+  assert.deepEqual(seen[0].extra, ['--permission-mode', 'bypassPermissions', ...CLAUDE_ONLY]);
+});
+
+test('launch: codex keeps the default model and effort from the config it no longer loads', () => {
+  writeFileSync(join(process.env.CODEX_HOME!, 'config.toml'), 'model = "gpt-a"\nmodel_reasoning_effort = "high"\n[mcp_servers.mine]\nurl = "http://x"\n');
+  assert.deepEqual(launch(def('codex')).extra.slice(0, 4), ['-m', 'gpt-a', '-c', 'model_reasoning_effort=high']);
+  assert.deepEqual(launch({ ...def('codex'), model: 'gpt-b', effort: 'low' }).extra.slice(0, 4), ['-m', 'gpt-b', '-c', 'model_reasoning_effort=low']);
+});
+
+test('launch: murmur MCP is pre-approved, and its token is only in the environment', () => {
+  const mcp = { url: 'http://127.0.0.1:7421/mcp', tokenEnv: 'MURMUR_MCP_TOKEN', token: 'secret-token-value' };
+  const c = launch(def('claude'), { mcp, resume: 's1' });
+  assert.deepEqual(c.extra.slice(-2), ['--mcp-config={mcpfile}', '--allowedTools=mcp__murmur']);
+  assert.deepEqual(JSON.parse(c.mcpConfig!).mcpServers.murmur, { type: 'http', url: mcp.url, headers: { Authorization: 'Bearer ${MURMUR_MCP_TOKEN}' }, alwaysLoad: true });
+  assert.equal(c.resume, 's1');
+  const x = launch(def('codex'), { mcp });
+  assert.deepEqual(x.extra.slice(-6), ['-c', 'mcp_servers.murmur.url=http://127.0.0.1:7421/mcp', '-c', 'mcp_servers.murmur.bearer_token_env_var=MURMUR_MCP_TOKEN', '-c', 'mcp_servers.murmur.default_tools_approval_mode=approve']);
+  for (const l of [c, x]) {
+    assert.deepEqual(l.env, { MURMUR_MCP_TOKEN: 'secret-token-value' });
+    assert.ok(!JSON.stringify([l.template, l.extra, l.mcpConfig]).includes(mcp.token));
+  }
+  assert.equal(launch(def('aider'), { mcp }).env, undefined); // no MCP support: nothing to leak
 });
