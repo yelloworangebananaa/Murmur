@@ -155,6 +155,20 @@ test('room: a peer leaving mid-task frees it for the others', () => {
   assert.ok(at('board') < at('wake')); // the agent finds its task on the board
 });
 
+test('room: after a dropped connection an agent still at work takes its task back, unless someone else has it', () => {
+  for (const taken of [false, true]) {
+    const { room, A, B, C } = setup();
+    for (const p of [B, C]) status(room, p, 'working');
+    const [w] = woken(room.receive(A, op({ op: 'add', tasks: [{ title: 'one', to: 'Ann' }] })));
+    room.leave(A);
+    if (taken) status(room, B, 'idle');
+    const [again] = room.join({ peerId: 'a', name: 'a', folder: '', os: '' });
+    assert.deepEqual(woken(room.receive(again, { t: 'agents', list: [{ id: 'a-ag', name: 'Ann', cli: 'claude', status: 'working', seen: w.seq }] })), []);
+    assert.equal(reply(room.receive(again, op({ op: 'take', task: 1 }, 'a-ag'))).ok, !taken);
+    assert.equal(room.board.tasks[0].owner!.name, taken ? 'Bob' : 'Ann');
+  }
+});
+
 test('room: a job is posted as chat and wakes only the lead', () => {
   const { room, A, B } = setup();
   let out = room.receive(B, { t: 'job', text: 'build a game, @all' });

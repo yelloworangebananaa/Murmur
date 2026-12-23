@@ -12,7 +12,7 @@ export type Mcp = { url: string; tokenEnv: string; token: string };
 type Msg = { from: string; text: string; hops: number; seq?: number; as?: WakeAs };
 // task: board number this turn works on. history: an API agent's conversation, in memory only.
 type Run = AgentDef & { status: 'idle' | 'working' | 'stopped'; doing?: string; claims: string[]; queue: Msg[]; sid?: string; stop?: () => void;
-  seen?: number; halt?: boolean; task?: number; given?: number; history: unknown[] };
+  seen?: number; halt?: boolean; task?: number; given?: number; acts: Promise<unknown>[]; history: unknown[] };
 // Team access for one turn: over MCP, or called directly by an API agent. close() ends it with the turn.
 export type Team = { mcp?: Mcp; call: TeamCall; close(): void };
 export type Turn = (o: Parameters<typeof runTurn>[0] & { agent: AgentDef; history: unknown[]; team?: Team }) => { done: Promise<void>; stop(): void };
@@ -85,7 +85,7 @@ ${tasks.filter(t => t.status === 'done').slice(-20).map(t => `${taskLine(t)}${t.
     if (claim) a.claims = claim.split(',').map(s => s.trim()).filter(Boolean).slice(0, 30);
     if (plan || claim) publish();
     if (!TOOLS.has(a.cli)) for (const op of lineOps(text)) {
-      void act(a, op).then(r => { if (!r.ok) o.send({ t: 'feed', agentId: a.id, kind: 'error', text: `Board: ${r.error}`, hops: 0 }); });
+      a.acts.push(act(a, op).then(r => { if (!r.ok) o.send({ t: 'feed', agentId: a.id, kind: 'error', text: `Board: ${r.error}`, hops: 0 }); }));
     }
   }
   // A board operation by one of my agents.
@@ -104,13 +104,14 @@ ${tasks.filter(t => t.status === 'done').slice(-20).map(t => `${taskLine(t)}${t.
       own(a, v.board); publish();
       const team = TOOLS.has(a.cli) ? o.team?.(a, hops) : undefined;
       try {
-        const { status: _s, claims: _c, queue: _q, history, stop: _t, seen: _n, halt: _h, task: _k, given: _g, sid, doing: _d, ...agent } = a;
+        const { status: _s, claims: _c, queue: _q, history, stop: _t, seen: _n, halt: _h, task: _k, given: _g, acts: _a, sid, doing: _d, ...agent } = a;
         const turn = o.turn({ ...launch(a, { mcp: team?.mcp, resume: sid }), agent, history, team, prompt: prompt(a, batch, v), cwd: v.cwd, resume: sid, onSession: id => { a.sid = id; },
           onOut: (kind, text) => { if (kind === 'agent') track(a, text); o.send({ t: 'feed', agentId: a.id, kind, text, hops }); } });
         a.stop = turn.stop;
         await turn.done;
       } catch (e: any) { o.send({ t: 'feed', agentId: a.id, kind: 'error', text: e.message, hops }); }
       team?.close();
+      await Promise.all(a.acts.splice(0)); // the next prompt is built from the board, so its last lines must have landed
       // "idle" only when nothing is queued: the hub takes it to mean the work is over.
       a.status = a.halt ? 'stopped' : a.queue.length ? 'working' : 'idle';
       a.doing = undefined; a.claims = []; a.stop = undefined; a.task = undefined; publish();
@@ -124,7 +125,7 @@ ${tasks.filter(t => t.status === 'done').slice(-20).map(t => `${taskLine(t)}${t.
   return {
     list, publish,
     get: (id: string) => agents.get(id),
-    load(defs: AgentDef[]) { for (const d of defs) if (!agents.has(d.id)) agents.set(d.id, { ...d, status: 'idle', claims: [], queue: [], history: [] }); },
+    load(defs: AgentDef[]) { for (const d of defs) if (!agents.has(d.id)) agents.set(d.id, { ...d, status: 'idle', claims: [], queue: [], history: [], acts: [] }); },
     // Credit for a file edit: the one agent working right now, if exactly one is.
     busy() { const w = [...agents.values()].filter(a => a.status === 'working'); return w.length === 1 ? w[0].name : undefined; },
     wake(id: string, m: Msg) {

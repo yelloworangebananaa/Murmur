@@ -97,7 +97,7 @@ function boardSetup(cli = 'claude') {
     turn: o => { let end!: () => void; const t = { ...o, stopped: false, end: () => { end(); return tick(); } }; turns.push(t); return { done: new Promise<void>(r => { end = r; }), stop: () => { t.stopped = true; end(); } }; } });
   crew.load([{ ...ann, cli, cmd: 'x', providerId: 'p' }]);
   const status = () => sent.filter(m => m.t === 'agents').map(m => [m.list[0].status, m.list[0].seen]);
-  return { crew, turns, sent, ops, open, board, status, fail: (error: string) => { result = { ok: false, error }; } };
+  return { crew, turns, sent, ops, open, board, status, fail: (error: string) => { result = { ok: false, error }; }, wait: (p: Promise<any>) => { result = p; } };
 }
 
 test('crew: lead, owner, reviewer, summary and chat turns get different instructions', async () => {
@@ -197,6 +197,15 @@ test('crew: CLIs without MCP use reply lines; a refusal shows in the room; tool 
   s.turns[0].onOut('agent', 'TAKE: #1'); await tick();
   assert.deepEqual(s.ops, [['a1', { op: 'take', task: 1 }]]);
   assert.ok(s.sent.some(m => m.kind === 'error' && m.text === 'Board: #1 belongs to Bob'));
+  // The turn is over only when the hub has answered, or the next prompt would still show the old board.
+  let answer!: (r: any) => void;
+  s.wait(new Promise(r => { answer = r; }));
+  s.turns[0].onOut('agent', 'FINISH: #1 ok');
+  s.crew.wake('a1', { from: 'gio', text: 'next', hops: 0 });
+  await s.turns[0].end();
+  assert.equal(s.turns.length, 1);
+  answer({ ok: true }); await tick();
+  assert.equal(s.turns.length, 2);
   const c = boardSetup('claude');
   c.crew.wake('a1', { from: 'gio', text: 'go', hops: 0 });
   c.turns[0].onOut('agent', 'TAKE: #1');
