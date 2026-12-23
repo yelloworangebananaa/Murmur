@@ -96,7 +96,7 @@ export async function createPeer(o: { home: string; port?: number; hubPort?: num
 
   // ---------------- friends ----------------
   const publicHost = () => o.publicHost ?? process.env.OVERPRINT_PUBLIC_HOST, nets = o.addresses ?? addresses;
-  let door: Door | null = null;
+  let door: Door | null = null, lastDoor = Promise.resolve(); // two at once would be the same Tailscale device twice
   // The address changes when the door opens, so a hosted room's link is made each time it is asked for.
   const inviteOf = (r: RoomConf) => r.hosted && hub ? inviteLink(publicHost() || !door ? `http://${publicHost() ?? wifiAddress(nets())}:${hub.port}` : door.url, r.roomId, r.key) : r.invite;
   const reachable = (r: RoomConf) => r.hosted ? !!(publicHost() || door) : !needsTailscale(r.hubUrl) || onTailscale(nets());
@@ -106,8 +106,11 @@ export async function createPeer(o: { home: string; port?: number; hubPort?: num
     const done = (async () => {
       if (!at?.room.hosted || !hub) return { ok: false, error: 'the room is closed' };
       const open = await parts.door();
-      if (stopped) return { ok: false, error: 'cancelled' };
-      const r = run = open([join(o.door ?? OWN_DOOR, WIN ? 'door.exe' : 'door'), join(o.home, 'door')], hub.port, onLine), { door: d, ...result } = await r.done;
+      await lastDoor;
+      if (stopped || !hub) return { ok: false, error: 'cancelled' };
+      const r = run = open([join(o.door ?? OWN_DOOR, WIN ? 'door.exe' : 'door'), join(o.home, 'door')], hub.port, onLine);
+      lastDoor = r.closed;
+      const { door: d, ...result } = await r.done;
       if (!d) return result;
       if (session !== at) { d.close(); return { ok: false, error: 'the room is closed' }; }
       door = d; at.room.open = true; saveConf(); sendState();

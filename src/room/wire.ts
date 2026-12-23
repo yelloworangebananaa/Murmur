@@ -142,6 +142,17 @@ export function hubMsg(m: any): HubMsg | null {
   return null;
 }
 
+// A computer that sleeps, loses its network or is switched off says no goodbye: the connection stays open and silent.
+// So each side asks now and then, and hangs up when nothing at all came back. (Old versions answer too: `ws` does it.)
+export const ALIVE_MS = 10_000;
+export function hangUpWhenSilent(ws: { ping(): void; terminate(): void; readyState: number; on(e: string, f: () => void): unknown }, ms = ALIVE_MS) {
+  let missed = 0;
+  const heard = () => { missed = 0; };
+  for (const e of ['open', 'message', 'ping', 'pong']) ws.on(e, heard);
+  const t = setInterval(() => { if (ws.readyState !== 1) return; if (++missed > 3) ws.terminate(); else ws.ping(); }, ms);
+  ws.on('close', () => clearInterval(t));
+}
+
 // ---------------- handshake + channel ----------------
 // The slice of a `ws` WebSocket this module uses; memPair() below is the in-memory adapter for tests.
 export type Sock = { readyState: number; send(d: string | Buffer): void; close(): void; terminate(): void; on(e: string, f: (...a: any[]) => void): unknown };

@@ -3,7 +3,7 @@
 // it: an answer or a file that is still on its way finds nobody.
 import { WebSocket } from 'ws';
 import { newId } from '../shared.ts';
-import { connect as wireConnect, MAX_FRAME, type Channel, type Ev, type HubMsg, type PeerMsg, type Reply, type UiMsg } from './wire.ts';
+import { connect as wireConnect, hangUpWhenSilent, MAX_FRAME, type Channel, type Ev, type HubMsg, type PeerMsg, type Reply, type UiMsg } from './wire.ts';
 import { folderSync, fsDisk } from './sync.ts';
 import { createCrew, type AgentDef, type Turn } from './crew.ts';
 import { teamCall, type TeamCall } from './tools.ts';
@@ -90,6 +90,7 @@ export function openSession(o: { room: RoomConf; me: { id: string; name: string 
       if (!denied) retry = setTimeout(connect, RETRY_MS);
     });
     sock.on('error', () => {});
+    hangUpWhenSilent(sock);
     wireConnect(sock, o.room.roomId, o.room.key, { peerId: o.me.id, name: o.me.name, folder: disk.root, os: process.platform }).then(c => {
       if (ws !== sock || !c) return; // the room was left meanwhile, or the connection failed (close retries)
       if ('denied' in c) { denied = c.denied; o.changed(); return sock.close(); }

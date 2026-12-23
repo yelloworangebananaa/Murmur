@@ -21,8 +21,11 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
 
 	"tailscale.com/client/local"
@@ -37,8 +40,10 @@ func main() {
 	if len(os.Args) != 3 {
 		fail(errors.New("usage: door <state folder> <port>"))
 	}
-	go func() { _, _ = io.Copy(io.Discard, os.Stdin); os.Exit(0) }()
-	if err := run(context.Background(), os.Args[1], os.Args[2]); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	go func() { _, _ = io.Copy(io.Discard, os.Stdin); stop() }()
+	go func() { <-ctx.Done(); time.Sleep(2 * time.Second); os.Exit(0) }() // whatever still hangs
+	if err := run(ctx, os.Args[1], os.Args[2]); err != nil && ctx.Err() == nil {
 		fail(err)
 	}
 }
@@ -87,7 +92,33 @@ func run(ctx context.Context, dir, port string) error {
 		return err
 	}
 	fmt.Println("url https://" + names[0])
-	return (&http.Server{Handler: proxy("127.0.0.1:" + port), ConnContext: withVisitor, ReadHeaderTimeout: 10 * time.Second}).Serve(ln)
+	// Everyone's connection is closed before this device disappears, or their side would not notice for a while.
+	var open sync.Map
+	go func() {
+		<-ctx.Done()
+		open.Range(func(c, _ any) bool { _ = c.(net.Conn).Close(); return true })
+		time.Sleep(500 * time.Millisecond)
+		_ = ln.Close()
+	}()
+	type itself struct{}
+	to := proxy("127.0.0.1:" + port)
+	pass := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Upgrade") != "" { // the server forgets such a connection, and this call lasts as long as it does
+			defer open.Delete(r.Context().Value(itself{}))
+		}
+		to.ServeHTTP(w, r)
+	})
+	web := &http.Server{Handler: pass, ReadHeaderTimeout: 10 * time.Second,
+		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
+			open.Store(c, true)
+			return withVisitor(context.WithValue(ctx, itself{}, c), c)
+		},
+		ConnState: func(c net.Conn, s http.ConnState) {
+			if s == http.StateClosed {
+				open.Delete(c)
+			}
+		}}
+	return web.Serve(ln)
 }
 
 // Waits until this device is logged in and may use Funnel, and shows the pages where a person does that.

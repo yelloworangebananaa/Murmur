@@ -33,12 +33,12 @@ async function answers(url: string): Promise<boolean> {
 
 // program: the command, to which the port is added. It ends when its input closes, so also when Overprint crashes.
 // onLine also gets the pages where the person logs in to Tailscale and allows Funnel, which is needed once.
-export function openDoor(program: string[], port: number, onLine: (l: string) => void, o = { answers, tryMs: TRY_MS, answerMs: ANSWER_MS }): { done: Promise<Result>; stop(): void } {
-  if (!existsSync(program[0])) return { done: Promise.resolve({ ok: false, error: 'this copy of Overprint was built without the part that does this. Download the app, or run "npm run door"' }), stop() {} };
+export function openDoor(program: string[], port: number, onLine: (l: string) => void, o = { answers, tryMs: TRY_MS, answerMs: ANSWER_MS }): { done: Promise<Result>; closed: Promise<void>; stop(): void } {
+  if (!existsSync(program[0])) return { done: Promise.resolve({ ok: false, error: 'this copy of Overprint was built without the part that does this. Download the app, or run "npm run door"' }), closed: Promise.resolve(), stop() {} };
   let rest = '', problem = '', stopped = false, found = false, late: NodeJS.Timeout | undefined, settle!: (r: Result) => void;
   const done = new Promise<Result>(r => { settle = r; });
   const child = spawnChild([...program, String(port)], { cwd: homedir(), env: process.env }, { out: read, err: s => { problem = (problem + s).slice(-2000); }, error: e => settle({ ok: false, error: e.message }), close() {} });
-  const close = () => { stopped = true; clearTimeout(late); child.end(); void child.kill(); };
+  const close = () => { stopped = true; clearTimeout(late); child.end(); setTimeout(() => void child.kill(), 3000).unref(); }; // it says goodbye to everyone and ends by itself
   child.exited.then(() => { clearTimeout(late); settle({ ok: false, error: stopped ? 'cancelled' : sanitize(problem.trim().split('\n').at(-1) || 'Tailscale could not open the room', 500) }); stopped = true; });
   function read(s: string) {
     const all = (rest + s).split(/\r?\n/);
@@ -58,5 +58,5 @@ export function openDoor(program: string[], port: number, onLine: (l: string) =>
     if (stopped) return;
     clearTimeout(late); settle({ ok: true, door: { url, closed: child.exited, close } });
   }
-  return { done, stop: close };
+  return { done, closed: child.exited, stop: close };
 }

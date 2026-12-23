@@ -73,3 +73,19 @@ test('a hub whose port is taken says so instead of ending the app', async () => 
   await assert.rejects(createRoomHub({ dataDir: mkdtempSync(join(tmpdir(), 'hub-')), port, host: '127.0.0.1' }), { code: 'EADDRINUSE' });
   other.close();
 });
+
+test('a connection whose other side went silent is hung up; a quiet one that answers stays', async () => {
+  const { hangUpWhenSilent } = await import('../src/room/wire.ts'), { WebSocketServer, WebSocket } = await import('ws');
+  const wss = new WebSocketServer({ port: 0, host: '127.0.0.1', autoPong: false });
+  await new Promise(r => wss.once('listening', r));
+  const url = `ws://127.0.0.1:${(wss.address() as any).port}`;
+  wss.on('connection', (ws, req) => { if (req.url === '/answers') ws.on('ping', () => ws.pong()); });
+  const open = (path: string) => { const ws = new WebSocket(url + path); hangUpWhenSilent(ws, 20); return ws; };
+  const quiet = open('/answers'), gone = open('/silent'), t = Date.now();
+  try {
+    await new Promise(r => gone.once('close', r));
+    assert.ok(Date.now() - t < 5000);
+    await new Promise(r => setTimeout(r, 200));
+    assert.equal(quiet.readyState, WebSocket.OPEN);
+  } finally { quiet.terminate(); for (const c of wss.clients) c.terminate(); wss.close(); }
+});

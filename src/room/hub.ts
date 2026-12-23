@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync, mkdirSync, readdirSync, renameSync, rmSync
 import { open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { newId, newToken, sanitize } from '../shared.ts';
-import { accept, deny, MAX_FRAME, type Channel, type PeerMsg, type Sock } from './wire.ts';
+import { accept, deny, hangUpWhenSilent, MAX_FRAME, type Channel, type PeerMsg, type Sock } from './wire.ts';
 import { Room, MAX_HOPS, type Member, type Out } from './room.ts';
 
 export { merge3, MAX_HOPS, type Ev } from './room.ts';
@@ -81,6 +81,7 @@ export async function createRoomHub(o: { dataDir: string; port?: number; host?: 
   const fails = new Map<string, { n: number; at: number }>();
   wss.on('connection', async (ws, req) => {
     ws.on('error', () => {});
+    hangUpWhenSilent(ws);
     // Behind Tailscale Funnel everyone comes from this computer; it sets the header to the real address.
     const direct = req.socket.remoteAddress ?? '', via = req.headers['x-forwarded-for'], ip = via && /^(::ffff:)?127\.|^::1$/.test(direct) ? String(via).split(',').at(-1)!.trim() : direct;
     const f = fails.get(ip);

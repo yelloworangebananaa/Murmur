@@ -160,7 +160,7 @@ const MISSING = { os: 'darwin', ram: 16, ollama: { installed: false, running: fa
 test('inviting a friend gives the room a web address, without touching Tailscale on this computer', async () => {
   const states: any[] = [], order: string[] = [], home = tmp(); let shut = () => {}, closes = 0;
   const parts = { clis: async () => ({ fixPath: async () => {} }), needs: async () => ({ needs: async () => MISSING, runNeed: (id: string) => { order.push(id); return { done: Promise.resolve({ ok: true }), stop() {} }; } }),
-    door: async () => (_program: string[], port: number) => { order.push(port > 0 ? 'door' : 'no port'); const closed = new Promise<void>(r => { shut = r; }); return { done: Promise.resolve({ ok: true, door: { url: 'https://mac.tail1.ts.net', closed, close() { closes++; shut(); } } }), stop() {} }; } };
+    door: async () => (_program: string[], port: number) => { order.push(port > 0 ? 'door' : 'no port'); const closed = new Promise<void>(r => { shut = r; }); return { done: Promise.resolve({ ok: true, door: { url: 'https://mac.tail1.ts.net', closed, close() { closes++; shut(); } } }), closed, stop() {} }; } };
   let A = await host({ home, publicHost: undefined, addresses: () => ['100.64.1.2', '192.168.1.5'], parts });
   const ws = new WebSocket(A.url.replace('http', 'ws') + '/ws', { origin: A.url });
   ws.on('message', d => { const m = JSON.parse(String(d)); if (m.t === 'state' && m.room) states.push(m.room); });
