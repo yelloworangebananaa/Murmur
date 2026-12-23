@@ -146,7 +146,6 @@ const initials = (name, agent) => { const c = [...(name || '?')]; return c[0].to
 export const badge = (name, color, agent) => el('span', { className: agent ? 'who agent' : 'who', ink: safeInk(color), textContent: initials(name, agent), 'aria-hidden': 'true' });
 // Where an agent is typing: a square of its owner's ink, with a name flag when `name` is given.
 export const cursor = (color, name) => el('i', { className: 'cur', ink: safeInk(color), 'aria-hidden': 'true', 'data-name': name });
-export const CLI = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', aider: 'Aider', api: 'API model', custom: 'Custom command' };
 
 // Markdown the agents commonly write, built as DOM nodes: fences, headings, lists, bold, code, links.
 function inline(text) {

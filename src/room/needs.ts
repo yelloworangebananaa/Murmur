@@ -1,14 +1,16 @@
-// What the setup wizard installs besides the agent CLIs: Ollama with a model that fits this computer, and Tailscale.
+// What setup installs besides the agent CLIs: Ollama with a model that fits this computer, and Tailscale.
 // Every step runs from the app. Nothing here needs a terminal, and system installers ask for the password themselves.
 import { existsSync } from 'node:fs';
-import { homedir, networkInterfaces, totalmem, userInfo } from 'node:os';
+import { homedir, totalmem, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { WIN } from '../claude.ts';
 import { DOWNLOAD_MS, launch, which, type Setup } from './clis.ts';
+import { onTailscale } from './invite.ts';
+import { LOCAL_API, OLLAMA } from './providers.ts';
 
 const MAC = process.platform === 'darwin', LINUX = !WIN && !MAC;
-const OLLAMA = 'http://127.0.0.1:11434', CONTEXT = 32_768; // agents need room for tools and files; Ollama's own default is far smaller
-export type Needs = { os: string; ram: number; ollama: { installed: boolean; running: boolean; canInstall: boolean }; model: { name: string; from: string; gb: number; ready: boolean }; tailscale: { installed: boolean; connected: boolean; canInstall: boolean } };
+const CONTEXT = 32_768; // agents need room for tools and files; Ollama's own default is far smaller
+export type Needs = { os: string; ram: number; ollama: { installed: boolean; running: boolean; canInstall: boolean }; model: { name: string; from: string; gb: number; ready: boolean; url: string }; tailscale: { installed: boolean; connected: boolean; canInstall: boolean } };
 
 // The largest coding model with tool support that leaves the computer usable. Sizes: Ollama registry, 2026-12-22.
 export function modelFor(gb: number) {
@@ -16,9 +18,6 @@ export function modelFor(gb: number) {
   const [from, size] = gb >= 36 ? ['qwen3.6:27b', 17.8] as const : gb >= 15 ? ['qwen3.5:9b', 6.6] as const : ['qwen3.5:4b', 3.3] as const;
   return { name: `overprint-${from.replace(':', '-')}`, from, gb: size };
 }
-export const isTailscale = (a: string) => { const [x, y] = a.split('.').map(Number); return x === 100 && y >= 64 && y < 128; };
-const onTailnet = () => Object.values(networkInterfaces()).flat().some(i => i?.family === 'IPv4' && isTailscale(i.address));
-
 const has = (...paths: (string | undefined)[]) => paths.find(p => p && existsSync(p));
 const apps = (name: string) => [`/Applications/${name}.app`, join(homedir(), 'Applications', `${name}.app`)];
 const ollamaApp = () => MAC ? has(...apps('Ollama')) : WIN ? has(process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'Programs', 'Ollama', 'ollama app.exe')) : undefined;
@@ -30,7 +29,7 @@ async function models(): Promise<string[] | null> {
 export async function needs(): Promise<Needs> {
   const have = await models(), ram = Math.round(totalmem() / 2 ** 30), m = modelFor(ram), admin = !LINUX || !!(which('pkexec') && which('curl'));
   return { os: process.platform, ram, ollama: { installed: !!(have || ollamaApp() || which('ollama')), running: !!have, canInstall: admin },
-    model: { ...m, ready: !!have?.includes(m.name) }, tailscale: { installed: !!tailscaleApp(), connected: onTailnet(), canInstall: admin } };
+    model: { ...m, ready: !!have?.includes(m.name), url: LOCAL_API }, tailscale: { installed: !!tailscaleApp(), connected: onTailscale(), canInstall: admin } };
 }
 
 // ---- the installers ----
@@ -100,7 +99,7 @@ async function connectTailscale(up: string[] | null, online: () => boolean, onLi
   return ok ? { ok } : { ok, error: `Tailscale is installed, but this computer is not connected to it yet${why && `: ${why}`}` };
 }
 
-const TAILSCALE = { online: onTailnet, app: () => tailscaleApp(), steps: () => tailscaleSteps(), up: () => tailscaleUp() };
+const TAILSCALE = { online: () => onTailscale(), app: () => tailscaleApp(), steps: () => tailscaleSteps(), up: () => tailscaleUp() };
 export function runNeed(what: string, onLine: (line: string) => void, tail: { online(): boolean; app(): string | undefined; steps(): string[]; up(): string[] | null } = TAILSCALE): Setup {
   const stop = new AbortController(), on = stop.signal;
   const work = async (): Promise<{ ok: boolean; error?: string }> => {

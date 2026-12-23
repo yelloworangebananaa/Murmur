@@ -5,7 +5,7 @@ import { sep } from 'node:path';
 import { createCrew, type Turn } from '../src/room/crew.ts';
 
 function setup(view: Partial<ReturnType<Parameters<typeof createCrew>[0]['room']>> = {}) {
-  const turns: { prompt: string; out: (k: 'agent' | 'tool' | 'error', t: string) => void; end: () => void; stopped: boolean; extra?: string[] }[] = [];
+  const turns: { prompt: string; out: (k: 'agent' | 'tool' | 'error', t: string, path?: string) => void; end: () => void; stopped: boolean; extra?: string[] }[] = [];
   const sent: any[] = [];
   const turn: Turn = o => {
     let end!: () => void;
@@ -33,8 +33,11 @@ test('crew: messages queued during a turn run together as the next turn, at the 
   assert.match(turns[1].prompt, /\[Bob\] second\n\[Cy\] third$/);
   turns[1].out('agent', 'done');
   assert.deepEqual(sent.at(-1), { t: 'feed', agentId: 'a1', kind: 'agent', text: 'done', hops: 3 });
-  turns[1].out('tool', `Edit ${['', 'x', 'a.ts'].join(sep)}`);
-  assert.equal(sent.at(-1).text, 'Edit a.ts'); // not where the folder is on this computer
+  const at = (f: string) => ['', 'x', f].join(sep);
+  turns[1].out('tool', `Edit ${at('a.ts')}`, at('a.ts'));
+  assert.deepEqual([sent.at(-1).text, sent.at(-1).path], ['Edit a.ts', 'a.ts']); // not where the folder is on this computer
+  turns[1].out('tool', 'Read /etc/hosts', '/etc/hosts');
+  assert.equal(sent.at(-1).path, undefined);
   turns[1].end(); await tick();
   assert.equal(turns.length, 2);
   assert.equal(crew.busy(), undefined);
@@ -46,8 +49,8 @@ test('crew: a person who mentions a working agent interrupts it; it answers firs
   s.crew.wake('a1', { from: 'gio', text: 'build the shop', hops: 0, as: 'job' });
   s.crew.wake('a1', { from: 'Bob', text: '@Ann which port?', hops: 1 });
   assert.equal(s.turns[0].stopped, false); // another agent waits its turn
-  s.crew.wake('a1', { from: 'sam', text: '@Ann what are you doing?', hops: 0, as: 'person' });
-  s.crew.wake('a1', { from: 'sam', text: '@Ann hello?', hops: 0, as: 'person' });
+  s.crew.wake('a1', { from: 'sam', text: '@Ann what are you doing?', hops: 0, now: true });
+  s.crew.wake('a1', { from: 'sam', text: '@Ann hello?', hops: 0, now: true });
   assert.equal(s.turns[0].stopped, true);
   assert.deepEqual(s.sent.filter(m => m.t === 'feed').map(m => [m.kind, m.text]), [['tool', 'Paused to answer sam']]); // once
   await tick();
@@ -61,10 +64,26 @@ test('crew: a person who mentions a working agent interrupts it; it answers firs
   await s.turns[1].end();
   assert.equal(s.turns.length, 2);
   // Stop wins over an answer that is still on its way.
-  s.crew.wake('a1', { from: 'gio', text: 'go', hops: 0, as: 'person' });
-  s.crew.wake('a1', { from: 'gio', text: 'and?', hops: 0, as: 'person' });
+  s.crew.wake('a1', { from: 'gio', text: 'go', hops: 0, now: true });
+  s.crew.wake('a1', { from: 'gio', text: 'and?', hops: 0, now: true });
   s.crew.stop('a1'); await tick();
   assert.deepEqual([s.turns.length, s.crew.list()[0].status], [3, 'stopped']);
+});
+
+test('crew: a new job stops a busy lead; it splits the job in a turn of its own, then goes back to its work', async () => {
+  const s = boardSetup();
+  s.board.tasks = [T(1, { status: 'doing', owner: ann })];
+  s.crew.wake('a1', { from: 'overprint', text: 'work on #1', hops: 0 });
+  s.crew.wake('a1', { from: 'gio', text: 'build a shop', hops: 0, as: 'job', now: true });
+  assert.equal(s.turns[0].stopped, true);
+  await tick();
+  assert.match(s.turns[1].prompt, /YOU LEAD THIS JOB[^]*\[gio\] build a shop$/);
+  assert.doesNotMatch(s.turns[1].prompt, /YOUR TASK|work on #1/);
+  await s.turns[1].end();
+  assert.match(s.turns[2].prompt, /YOUR TASK[^]*in the middle of this[^\n]*\n\[overprint\] work on #1$/);
+  assert.doesNotMatch(s.turns[2].prompt, /YOU LEAD/);
+  await s.turns[2].end();
+  assert.deepEqual([s.turns.length, s.status().at(-1)![0]], [3, 'idle']);
 });
 
 test('crew: a mention while a finished turn waits for the board does not run that turn again', async () => {
@@ -73,7 +92,7 @@ test('crew: a mention while a finished turn waits for the board does not run tha
   s.crew.wake('a1', { from: 'gio', text: 'build the shop', hops: 0, as: 'job' });
   s.turns[0].onOut('agent', 'TASK: one');
   await s.turns[0].end();
-  s.crew.wake('a1', { from: 'gio', text: '@Ann hi', hops: 0, as: 'person' });
+  s.crew.wake('a1', { from: 'gio', text: '@Ann hi', hops: 0, now: true });
   land({ ok: true }); await tick(); await tick();
   assert.equal(s.turns.length, 2);
   assert.doesNotMatch(s.turns[1].prompt, /YOU LEAD|in the middle of this/);

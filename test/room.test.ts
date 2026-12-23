@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { get } from 'node:http';
 import { createPeer } from '../src/room/peer.ts';
 import { WebSocket } from 'ws';
-import { merge3, createRoomHub, blockedPath } from '../src/room/hub.ts';
+import { merge3, createRoomHub } from '../src/room/hub.ts';
+import { blockedPath } from '../src/room/paths.ts';
 import { session, newNonce, connect } from '../src/room/wire.ts';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'overprint-room-'));
@@ -94,7 +95,9 @@ test('local UI rejects foreign hosts and cross-site posts', async () => {
 });
 
 test('claude/codex model + effort become the right CLI flags', async () => {
-  const { modelArgs, modelOptions, runTurn } = await import('../src/room/agent.ts');
+  const { launch, modelOptions, runTurn } = await import('../src/room/agent.ts');
+  const flags = (cli: string, model: string, effort: string) => launch({ cli, cmd: '', model, effort }).extra;
+  const modelArgs = (cli: string, model: string, effort: string) => { const a = flags(cli, model, effort); return a.slice(0, a.length - flags(cli, '-', '-').length); }; // without what every turn gets
   assert.deepEqual(modelArgs('claude', 'opus', 'max'), ['--model', 'opus', '--effort', 'max']);
   assert.deepEqual(modelArgs('codex', 'gpt-5.6-sol', 'xhigh'), ['-m', 'gpt-5.6-sol', '-c', 'model_reasoning_effort=xhigh']);
   assert.deepEqual(modelArgs('codex', 'bad model; rm -rf', 'high'), ['-c', 'model_reasoning_effort=high']);

@@ -4,21 +4,26 @@ import { createServer, type IncomingMessage } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join, resolve, extname } from 'node:path';
-import { homedir, networkInterfaces } from 'node:os';
+import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { WebSocket, WebSocketServer } from 'ws';
-import { newId, sanitize, isId } from '../shared.ts';
-import { createRoomHub, ROOM_HUB_PORT, MAX_HOPS, type Ev } from './hub.ts';
-import { PRESETS, runTurn, modelOptions, okModel, okEffort } from './agent.ts';
+import { newId, sanitize } from '../shared.ts';
+import { createRoomHub, ROOM_HUB_PORT, MAX_HOPS } from './hub.ts';
+import { runTurn, modelOptions, okModel, okEffort } from './agent.ts';
 import { exec } from '../claude.ts';
-import { connect as wireConnect, agentName, okHops, MAX_FRAME, type Channel, type HubMsg, type PeerMsg, type Reply, type UiMsg } from './wire.ts';
-import { folderSync, fsDisk, okPath } from './sync.ts';
-import { createCrew, type AgentDef, type Turn } from './crew.ts';
-import { boardOp, type BoardOp, type BoardView } from './board.ts';
-import { TEAM_TOOLS, teamCall } from './tools.ts';
+import { agentName, okHops, type UiMsg } from './wire.ts';
+import { okPath } from './paths.ts';
+import { kindList, kindOf } from './kinds.ts';
+import { addresses, bestAddress, inviteLink, needsTailscale, onTailscale, readInvite } from './invite.ts';
+import { openSession, type RoomConf, type Session } from './session.ts';
+import { createSetup, type Clis, type NeedsPart } from './setup.ts';
+import type { AgentDef, Turn } from './crew.ts';
+import { boardOp } from './board.ts';
+import { TEAM_TOOLS } from './tools.ts';
 import { createMcp, MCP_TOKEN_ENV } from './mcp.ts';
-import { fileVault, type ProviderView, type Vault } from './providers.ts';
+import { fileVault, LOCAL_API, type ProviderView, type Vault } from './providers.ts';
+import { scrub } from './api.ts';
 export type { Vault };
 
 export const ROOM_UI_PORT = 7441;
@@ -27,19 +32,8 @@ const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.j
 // Worked out only when nobody passes `assets`: a bundled desktop app has no import.meta.url to resolve these from.
 const ownAssets = () => ({ web: fileURLToPath(new URL('./web/', import.meta.url)), hl: fileURLToPath(import.meta.resolve('@highlightjs/cdn-assets/es/highlight.min.js')) }); // hl: syntax colors in the code view
 // Parts of the app that load on first use; tests pass fakes.
-const PARTS = { providers: () => import('./providers.ts'), api: () => import('./api.ts'), clis: () => import('./clis.ts'), needs: () => import('./needs.ts') };
-type Parts = { [K in keyof typeof PARTS]: () => Promise<any> };
-const REPLY_MS = 15_000;
-
-// Servers like to repeat the key in their error text. It must not reach the room, the page or a log.
-const hide = (text: unknown, key?: string) => key ? String(text).split(key).join('[key]') : String(text);
-
-// Prefer a Tailscale address (100.64.0.0/10) so invites work across the internet; else the LAN address.
-const tailscale = (a: string) => { const [x, y] = a.split('.').map(Number); return x === 100 && y >= 64 && y < 128; };
-const lanIp = () => {
-  const v4 = Object.values(networkInterfaces()).flat().filter(i => i?.family === 'IPv4' && !i.internal).map(i => i!.address);
-  return v4.find(tailscale) ?? v4[0] ?? '127.0.0.1';
-};
+const PARTS = { providers: () => import('./providers.ts'), api: () => import('./api.ts'), clis: (): Promise<Clis> => import('./clis.ts'), needs: (): Promise<NeedsPart> => import('./needs.ts') };
+type Parts = typeof PARTS;
 
 // Native "choose folder" dialog per OS. Prints the chosen path; non-zero exit when cancelled.
 export function folderDialog(os = process.platform): string[][] {
@@ -77,10 +71,10 @@ export function runSteps(dir: string, os = process.platform): string[] {
   return [];
 }
 
-type Conf = { peerId: string; name?: string; room?: { name?: string; hubUrl: string; roomId: string; key: string; folder: string; hosted?: boolean; invite: string };
-  agents: AgentDef[] };
+type Conf = { peerId: string; name?: string; room?: RoomConf; agents: AgentDef[] };
 
-export async function createPeer(o: { home: string; port?: number; hubPort?: number; hubHost?: string; publicHost?: string;
+// addresses: of this computer, as friends would reach it. publicHost: use this one, whatever the network looks like.
+export async function createPeer(o: { home: string; port?: number; hubPort?: number; hubHost?: string; publicHost?: string; addresses?: () => string[];
   vault?: Vault; pickFolder?: () => Promise<string>; assets?: { web: string; hl: string }; parts?: Partial<Parts> }) {
   mkdirSync(o.home, { recursive: true });
   const confFile = join(o.home, 'room.json');
@@ -88,134 +82,64 @@ export async function createPeer(o: { home: string; port?: number; hubPort?: num
   const saveConf = () => writeFileSync(confFile, JSON.stringify(conf, null, 2), { mode: 0o600 });
   saveConf();
   const parts: Parts = { ...PARTS, ...o.parts }, assets = o.assets ?? ownAssets(), vault = o.vault ?? fileVault(o.home);
-  const providers: { list(): ProviderView[]; save(p: unknown): ProviderView; remove(id: string): void; get(id: string): any; models(x: unknown): Promise<string[]>; local(): Promise<unknown[]> } =
-    (await parts.providers()).createProviders(o.home, vault);
+  const providers = (await parts.providers()).createProviders(o.home, vault);
 
-  let hub: Awaited<ReturnType<typeof createRoomHub>> | null = null;
-  let ws: WebSocket | null = null, inRoom = false, connected = false, roomName = '', myColor = '', denied = '', closing = false, retry: NodeJS.Timeout | undefined;
-  let presence: { peers: any[]; agents: any[]; maxHops?: number | null } = { peers: [], agents: [] };
-  let feed: Ev[] = [];
-  const noBoard = (): BoardView => ({ lead: null, tasks: [] });
-  let board = noBoard(), ready = false; // ready: the room knows this computer's agents
-  let setup: { stop(): void } | null = null;
+  const shown = ({ id, name, style, baseUrl, hasKey }: ProviderView) => ({ id, name, style, baseUrl, hasKey }); // field by field: the key never goes to the page
+
   const ui = new Set<WebSocket>();
   const toUi = (m: UiMsg) => { const s = JSON.stringify(m); for (const c of ui) if (c.readyState === 1) c.send(s); };
-  let ch: Channel<HubMsg> | null = null;
-  const toHub = (m: PeerMsg) => { if (connected) ch?.send(m); };
+  let hub: Awaited<ReturnType<typeof createRoomHub>> | null = null, session: Session | null = null;
+  const here = () => { if (!session) throw new Error('open a room first'); return session; };
 
-  let root = '', disk: ReturnType<typeof fsDisk> | null = null, sync: ReturnType<typeof folderSync> | null = null;
+  // ---------------- friends ----------------
+  const publicHost = () => o.publicHost ?? process.env.OVERPRINT_PUBLIC_HOST, nets = o.addresses ?? addresses;
+  // The address changes when Tailscale connects, so a hosted room's link is made each time it is asked for.
+  const inviteOf = (r: RoomConf) => r.hosted && hub ? inviteLink(publicHost() ?? bestAddress(nets()), hub.port, r.roomId, r.key) : r.invite;
+  const reachable = (r: RoomConf) => onTailscale(nets()) || (r.hosted ? !!publicHost() : !needsTailscale(r.hubUrl));
 
-  // Board operations wait for the hub's answer.
-  const waiting = new Map<string, (r: Reply) => void>();
-  const drop = () => { for (const f of [...waiting.values()]) f({ t: 'reply', rid: '', ok: false, error: 'the connection to the room was lost' }); };
-  function ask(op: BoardOp, agentId?: string) {
-    if (!connected) return Promise.resolve({ ok: false, error: 'not connected to the room' } as Reply);
-    return new Promise<Reply>(res => {
-      const rid = newId(), end = (r: Reply) => { clearTimeout(t); waiting.delete(rid); res(r); };
-      const t = setTimeout(end, REPLY_MS, { t: 'reply', rid, ok: false, error: 'the room did not answer' });
-      waiting.set(rid, end);
-      toHub({ t: 'board', rid, ...(agentId ? { agentId } : {}), op });
-    });
-  }
+  const setup = createSetup({ clis: parts.clis, needs: parts.needs, changed: jobs => toUi({ t: 'setup', jobs }),
+    done(id) {
+      if (id === 'tailscale') { session?.reconnect(); sendState(); }
+      if (id === 'model' && !providers.list().some(p => p.baseUrl === LOCAL_API)) { providers.save({ name: 'On this computer', style: 'openai', baseUrl: LOCAL_API }); sendState(); }
+    } });
 
+  // ---------------- agents ----------------
   const apiTurn: Turn = i => {
-    let run: { done: Promise<void>; stop(): void } | undefined, stopped = false;
-    const p = providers.get(i.agent.providerId ?? '');
+    let run: { done: Promise<void>; stop(): void } | undefined, stopped = false, key: string | undefined;
     const done = (async () => {
+      const p = providers.get(i.agent.providerId ?? '');
       if (!p) throw new Error('its API provider was removed; choose another one in its settings');
+      key = p.key;
       const { runApiTurn } = await parts.api();
       if (stopped) return;
-      run = runApiTurn({ provider: { style: p.style, baseUrl: p.baseUrl, key: p.key }, model: i.agent.model, prompt: i.prompt, cwd: i.cwd, history: i.history, fullAccess: i.agent.fullAccess,
-        teamTools: TEAM_TOOLS, callTeam: i.team!.call, onOut: (k: 'agent' | 'tool' | 'error', t: string) => i.onOut(k, hide(t, p.key)), onLive: i.onLive });
-      await run!.done;
-    })().catch(e => { throw new Error(hide(e.message, p?.key)); });
+      run = runApiTurn({ provider: { style: p.style, baseUrl: p.baseUrl, key }, model: i.agent.model ?? '', prompt: i.prompt, cwd: i.cwd, history: i.history, fullAccess: i.agent.fullAccess,
+        teamTools: TEAM_TOOLS, callTeam: i.team!.call, onOut: (k, t, path) => i.onOut(k, scrub(t, key), path), onLive: i.onLive });
+      await run.done;
+    })().catch(e => { throw new Error(scrub(e.message, key)); }); // servers like to repeat the key in their error text
     return { done, stop() { stopped = true; run?.stop(); } };
   };
   const mcp = createMcp();
-  const room = () => ({ name: roomName, me: conf.name, peers: presence.peers, agents: presence.agents, feed, cwd: root, board });
-  const crew = createCrew({ turn: i => i.agent.cli === 'api' ? apiTurn(i) : runTurn(i), send: toHub, room, op: (id, op) => ask(op, id), shares: p => disk?.shares(p) ?? false,
-    team(a, hops) {
-      const call = teamCall({ me: a, view: room, op: op => crew.act(a.id, op), say: text => toHub({ t: 'feed', agentId: a.id, kind: 'agent', text, hops }) });
-      if (a.cli === 'api') return { call, close() {} };
-      const { token, close } = mcp.open(call);
-      return { call, close, mcp: { url: `${url()}/mcp`, tokenEnv: MCP_TOKEN_ENV, token } };
-    } });
-  // A note for the person at this computer only. The room's history does not have it, so it is added to that again.
-  const notes: Ev[] = [];
-  function tell(text: string) {
-    const ev: Ev = { id: newId(), at: Date.now(), kind: 'note', from: 'overprint', fromKind: 'system', text };
-    notes.push(ev); feed.push(ev); toUi({ t: 'feed', ev });
-  }
-  const unread = (e: Error) => tell(`Overprint cannot read the project folder, so nothing is shared right now (${e.message}). Check that the folder is still there, then open the room again.`);
-  function openFolder(folder: string, id: string) {
-    disk?.close();
-    const d = disk = fsDisk(folder, id, tell);
-    root = d.root;
-    const s = sync = folderSync(d, { send: toHub, emit: toUi, who: () => ({ agent: crew.busy(), name: conf.name, color: myColor }) });
-    d.watch(paths => { s.local(paths).catch(unread); });
-  }
 
-  // ---------------- hub connection ----------------
-  function connect() {
-    const R = conf.room;
-    if (!R || closing) return;
-    clearTimeout(retry);
-    const sock = ws = new WebSocket(R.hubUrl.replace(/^http/, 'ws') + '/ws', { maxPayload: MAX_FRAME });
-    sock.on('close', () => {
-      if (ws !== sock) return;
-      connected = ready = false; ch = null; drop(); sync?.offline(); sendState();
-      if (!closing && !denied && inRoom) retry = setTimeout(connect, 2000);
-    });
-    sock.on('error', () => {});
-    wireConnect(sock, R.roomId, R.key, { peerId: conf.peerId, name: conf.name ?? '', folder: root, os: process.platform }).then(c => {
-      if (ws !== sock || !c) return; // left the room meanwhile, or the connection failed (close retries)
-      if ('denied' in c) { denied = c.denied; sendState(); return sock.close(); }
-      const s = sync!;
-      ch = c.ch; roomName = c.welcome.room.name; myColor = c.welcome.color; denied = '';
-      if (conf.room && conf.room.name !== roomName) { conf.room.name = roomName; saveConf(); }
-      s.welcome();
-      c.ch.on(m => {
-        if (ws !== sock) return; // late frames from a room we already left
-        if (m.t === 'file') s.remote(m);
-        else if (m.t === 'synced') {
-          connected = true;
-          s.synced().then(() => { if (ws !== sock) return; crew.publish(); ready = true; crew.board(board, true); sendState(); }).catch(unread);
-        }
-        else if (m.t === 'board') { board = m.board; toUi(m); if (ready) crew.board(board); }
-        else if (m.t === 'reply') waiting.get(m.rid)?.(m);
-        else if (m.t === 'history') { feed = [...m.feed, ...notes]; sendState(); }
-        else if (m.t === 'feed') { feed.push(m.ev); if (feed.length > 300) feed.shift(); toUi(m); }
-        else if (m.t === 'live') toUi(m);
-        else if (m.t === 'presence') { const first = !presence.peers.length; presence = { peers: m.peers, agents: m.agents, maxHops: m.maxHops }; toUi({ t: 'presence', ...presence }); if (first) sendState(); }
-        else if (m.t === 'wake') crew.wake(m.agentId, { from: m.from, text: m.text, hops: m.hops, seq: m.seq, as: m.as });
-      });
-    });
-  }
-  const state = () => ({ t: 'state', me: { id: conf.peerId, name: conf.name ?? '', color: myColor }, presets: PRESETS, cwd: process.cwd(), os: process.platform,
-    last: !inRoom && conf.room ? { name: conf.room.name ?? '', folder: conf.room.folder, hosted: !!conf.room.hosted } : null,
-    run: inRoom ? runSteps(root) : [],
-    room: inRoom && conf.room ? { id: conf.room.roomId, name: roomName, invite: conf.room.hosted && hub ? inviteFor(hub.port, conf.room.roomId, conf.room.key) : conf.room.invite, // the address changes when Tailscale connects
-       folder: conf.room.folder, hosted: !!conf.room.hosted, connected: connected && presence.peers.length > 0, denied, maxHops: presence.maxHops } : null,
-    peers: presence.peers, agents: presence.agents, mine: crew.list().map(a => ({ ...a, providerId: crew.get(a.id)?.providerId })), access: Object.fromEntries(conf.agents.map(a => [a.id, !!a.fullAccess])), files: sync?.paths() ?? [], feed, board,
-    providers: providers.list().map(({ id, name, style, baseUrl, hasKey }) => ({ id, name, style, baseUrl, hasKey })), vault: vault.kind });
+  const EMPTY = { name: '', color: '', denied: '', connected: false, peers: [], agents: [], maxHops: undefined, feed: [], board: { lead: null, tasks: [] }, files: [] };
+  const state = () => {
+    const { name, color, denied, connected, maxHops, ...v } = session?.view() ?? EMPTY as ReturnType<Session['view']>, r = session?.room;
+    return { t: 'state' as const, me: { id: conf.peerId, name: conf.name ?? '', color }, os: process.platform, kinds: kindList(), setup: setup.jobs(),
+      last: !r && conf.room ? { name: conf.room.name ?? '', folder: conf.room.folder, hosted: !!conf.room.hosted } : null,
+      run: session ? runSteps(session.root) : [],
+      room: r ? { id: r.roomId, name, invite: inviteOf(r), folder: r.folder, hosted: !!r.hosted, connected, denied, maxHops, tailscale: needsTailscale(r.hubUrl), reachable: reachable(r) } : null,
+      ...v, mine: session?.crew.list().map(a => ({ ...a, providerId: conf.agents.find(d => d.id === a.id)?.providerId })) ?? [], access: Object.fromEntries(conf.agents.map(a => [a.id, !!a.fullAccess])),
+      providers: providers.list().map(shown), vault: vault.kind };
+  };
   const sendState = () => toUi(state());
 
-  async function enter(room: NonNullable<Conf['room']>, name: string) {
+  function leave() { session?.close(); session = null; }
+  function enter(room: RoomConf, name: string) {
     leave();
     conf.name = sanitize(name, 32) || 'guest'; conf.room = room; saveConf();
-    openFolder(room.folder, room.roomId);
-    inRoom = true;
-    crew.load(conf.agents);
-    connect();
-  }
-  function leave() {
-    clearTimeout(retry);
-    crew.clear();
-    const s = ws; ws = null; s?.close();
-    sync?.offline(); // a change still on its way must not reach the next room
-    disk?.close();
-    drop();
-    inRoom = false; connected = ready = false; board = noBoard(); feed = []; notes.length = 0; presence = { peers: [], agents: [] }; roomName = ''; denied = ''; ch = null;
+    session = openSession({ room, me: { id: conf.peerId, name: conf.name }, agents: conf.agents, turn: i => i.agent.cli === 'api' ? apiTurn(i) : runTurn(i),
+      serve(call) { const { token, close } = mcp.open(call); return { mcp: { url: `${url()}/mcp`, tokenEnv: MCP_TOKEN_ENV, token }, close }; },
+      emit: toUi, changed: sendState, renamed(n) { room.name = n; saveConf(); } });
+    if (!room.hosted && !reachable(room)) setup.want(['tailscale']).catch(() => {}); // the friend's computer is only there on Tailscale
   }
   async function ensureHub() {
     const open = (port: number) => createRoomHub({ dataDir: join(o.home, 'hub'), port, host: o.hubHost ?? '0.0.0.0' });
@@ -235,11 +159,8 @@ export async function createPeer(o: { home: string; port?: number; hubPort?: num
     if (!model) throw new Error('choose a model');
     return { providerId: b.providerId as string, model };
   };
-  const online = () => { if (!connected) throw new Error('not connected to the room'); };
   // Provider actions: an error must never carry the key.
-  const keySafe = async <T>(key: unknown, fn: () => Promise<T> | T) => { try { return await fn(); } catch (e: any) { throw new Error(hide(e.message, typeof key === 'string' ? key : undefined)); } };
-  // The key rides in the #fragment, which browsers never send to a server, so opening the link cannot leak it.
-  const inviteFor = (port: number, id: string, key: string) => `http://${o.publicHost ?? process.env.OVERPRINT_PUBLIC_HOST ?? lanIp()}:${port}/r/${id}#key=${key}`;
+  const keySafe = async <T>(key: unknown, fn: () => Promise<T> | T) => { try { return await fn(); } catch (e: any) { throw new Error(scrub(e.message, typeof key === 'string' ? key : undefined)); } };
   const defaultFolder = (name: string) => join(homedir(), 'Overprint', name.replace(/[^A-Za-z0-9 _-]/g, '').trim() || 'room');
 
   // ---------------- local API (this computer only) ----------------
@@ -251,100 +172,87 @@ export async function createPeer(o: { home: string; port?: number; hubPort?: num
       if (!folder) throw new Error('choose a project folder');
       const maxHops = b.maxHops === undefined ? MAX_HOPS : hopsOf(b.maxHops);
       const h = await ensureHub(), { id, key } = h.createRoom(roomN, maxHops);
-      await enter({ hubUrl: `http://127.0.0.1:${h.port}`, roomId: id, key, folder: resolve(folder), hosted: true, invite: inviteFor(h.port, id, key) }, name);
+      enter({ hubUrl: `http://127.0.0.1:${h.port}`, roomId: id, key, folder: resolve(folder), hosted: true, invite: '' }, name);
     },
     async join(b) {
-      let u: URL;
-      try { u = new URL(String(b.link).trim()); } catch { throw new Error('that is not an invite link'); }
-      const roomId = /^\/r\/([^/]+)$/.exec(u.pathname)?.[1], key = new URLSearchParams(u.hash.slice(1)).get('key') ?? u.searchParams.get('key'); // ?key= from older links
-      if (!/^https?:$/.test(u.protocol) || !isId(roomId) || !key || key.length > 200) throw new Error('that is not an invite link');
+      const i = readInvite(b.link);
+      if (!i) throw new Error('that is not an invite link');
       if (!sanitize(b.name, 32)) throw new Error('pick a name');
-      await enter({ hubUrl: u.origin, roomId, key, folder: resolve(String(b.folder || defaultFolder(roomId))), invite: u.href }, b.name);
+      enter({ hubUrl: i.hubUrl, roomId: i.roomId, key: i.key, folder: resolve(String(b.folder || defaultFolder(i.roomId))), invite: i.link }, b.name);
+    },
+    // The link for a friend, and from where it works. When that is only this Wi-Fi, Tailscale is set up now (check: only look).
+    async invite(b) {
+      const r = here().room, link = inviteOf(r), reach = needsTailscale(link) ? 'tailscale' : reachable(r) ? 'other' : 'wifi';
+      if (reach === 'wifi' && !b.check) await setup.want(['tailscale']);
+      return { link, reach };
     },
     leave() { leave(); conf.room = undefined; conf.agents = []; saveConf(); },
     async rejoin() {
       if (!conf.room) throw new Error('no room to rejoin');
-      if (conf.room.hosted) { // re-host; the port or LAN address may have changed
-        const port = (await ensureHub()).port;
-        Object.assign(conf.room, { hubUrl: `http://127.0.0.1:${port}`, invite: inviteFor(port, conf.room.roomId, conf.room.key) });
-      }
-      await enter(conf.room, conf.name ?? 'guest');
+      if (conf.room.hosted) conf.room.hubUrl = `http://127.0.0.1:${(await ensureHub()).port}`; // the port may have changed
+      enter(conf.room, conf.name ?? 'guest');
     },
-    say(b) { toHub({ t: 'say', text: sanitize(b.text, 8000) }); },
+    say(b) { here().send({ t: 'say', text: sanitize(b.text, 8000) }); },
     job(b) {
       const text = sanitize(b.text, 8000).trim();
       if (!text) throw new Error('write what the team should do');
-      online(); toHub({ t: 'job', text });
+      here().send({ t: 'job', text });
     },
     async board(b) {
-      const r = await ask(boardOp(b));
+      const r = await here().ask(boardOp(b));
       if (!r.ok) throw new Error(r.error);
       return { tasks: r.tasks ?? [] };
     },
     setLead(b) {
-      if (b.id !== null && !presence.agents.some(a => a.id === b.id)) throw new Error('no such agent');
-      online(); toHub({ t: 'lead', agentId: b.id });
+      if (b.id !== null && !here().view().agents.some(a => a.id === b.id)) throw new Error('no such agent');
+      here().send({ t: 'lead', agentId: b.id });
     },
     addAgent(b) {
-      const isApi = b.cli === 'api', taken = () => presence.agents.some(a => a.name.toLowerCase() === name.toLowerCase());
+      const isApi = b.cli === 'api', taken = () => (session?.view().agents ?? []).some(a => a.name.toLowerCase() === name.toLowerCase());
       let name = agentName(b.name);
-      const cmd = isApi ? '' : b.cli === 'custom' ? sanitize(b.cmd, 500) : Object.hasOwn(PRESETS, b.cli) ? PRESETS[b.cli] : '';
+      const cmd = isApi ? '' : b.cli === 'custom' ? sanitize(b.cmd, 500) : kindOf(String(b.cli))?.command ?? '';
       if (!name || (!cmd && !isApi)) throw new Error('agent needs a name (letters, numbers, - or _) and a CLI');
       if (b.numbered) for (let base = name, i = 2; taken(); i++) name = base + i; // nobody typed this name, so take the next free one
       if (taken()) throw new Error(`there is already an agent called ${name}`);
       const d = { id: newId(), name, cli: b.cli as string, cmd, ...(isApi ? pickApi(b) : pickModel(b)), fullAccess: b.fullAccess === true };
-      conf.agents.push(d); saveConf(); crew.load(conf.agents); crew.publish();
+      conf.agents.push(d); saveConf(); session?.crew.load(conf.agents); session?.crew.publish();
     },
     // Change model/effort, or full access, of one of my agents; takes effect on its next turn.
     async setAgent(b) {
-      const d = conf.agents.find(x => x.id === b.id), a = crew.get(b.id);
-      if (!d || !a) throw new Error('no such agent');
+      const d = conf.agents.find(x => x.id === b.id);
+      if (!d) throw new Error('no such agent');
       if ('fullAccess' in b) {
         if (typeof b.fullAccess !== 'boolean') throw new Error('fullAccess must be true or false');
-        d.fullAccess = a.fullAccess = b.fullAccess;
+        d.fullAccess = b.fullAccess;
       } else if (d.cli === 'api') {
         const n = pickApi({ providerId: d.providerId, ...b });
-        if (n.providerId !== d.providerId) a.history.length = 0; // another API may not understand the old conversation
-        Object.assign(d, n); Object.assign(a, n);
-      } else {
-        Object.assign(d, { model: undefined, effort: undefined }, pickModel(b));
-        a.model = d.model; a.effort = d.effort;
-      }
-      saveConf(); crew.publish();
+        if (n.providerId !== d.providerId) session?.crew.forget(d.id);
+        Object.assign(d, n);
+      } else Object.assign(d, { model: undefined, effort: undefined }, pickModel(b));
+      saveConf(); session?.crew.publish();
     },
-    removeAgent(b) { crew.remove(b.id); conf.agents = conf.agents.filter(a => a.id !== b.id); saveConf(); crew.publish(); },
-    stopAgent(b) { crew.stop(b.id); },
+    removeAgent(b) { conf.agents = conf.agents.filter(a => a.id !== b.id); saveConf(); session?.crew.remove(b.id); session?.crew.publish(); },
+    stopAgent(b) { session?.crew.stop(b.id); },
     // Shows the project in Finder, Explorer or the file manager. Only ever this room's folder.
     openFolder() {
-      if (!inRoom) throw new Error('open a room first');
+      const { root } = here();
       execFile(process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open', [root], () => {});
     },
     async pickFolder() { return { folder: await (o.pickFolder ?? askFolder)() }; },
-    saveProvider: b => keySafe(b.key, async () => { const { id, name, style, baseUrl, hasKey } = await providers.save({ id: b.id, name: b.name, style: b.style, baseUrl: b.baseUrl, key: b.key }); return { provider: { id, name, style, baseUrl, hasKey } }; }),
-    removeProvider: b => keySafe(undefined, async () => { await providers.remove(String(b.id)); }),
+    saveProvider: b => keySafe(b.key, () => ({ provider: shown(providers.save({ id: b.id, name: b.name, style: b.style, baseUrl: b.baseUrl, key: b.key })) })),
+    removeProvider: b => keySafe(undefined, () => providers.remove(String(b.id))),
     providerModels: b => keySafe(b.key || (b.id && providers.get(String(b.id))?.key), async () => ({ models: await providers.models(b.baseUrl ? b : String(b.id)) })),
     async localModels() { return { servers: await providers.local() }; },
     async clis() { return { clis: await (await parts.clis()).cliStatus() }; },
     async needs() { return { needs: await (await parts.needs()).needs() }; },
-    // Installs or logs in one CLI, or one of the wizard's other needs. Progress goes to the page as `setup` messages.
-    async setupCli(b) {
-      const cli = String(b.cli);
-      if (b.what !== 'install' && b.what !== 'login') throw new Error('unknown setup step');
-      if (setup) throw new Error('another setup is still running');
-      setup = { stop() {} }; // taken before the first await, so two clicks cannot start two
-      let run: { done: Promise<{ ok: boolean; error?: string }>; stop(): void }, m: any;
-      try { m = await parts.clis();
-        const say = (line: string) => toUi({ t: 'setup', cli, line: sanitize(line, 2000) });
-        run = ['ollama', 'model', 'tailscale'].includes(cli) ? (await parts.needs()).runNeed(cli, say) : m.runSetup(cli, b.what, say); } catch (e) { setup = null; throw e; }
-      setup = run;
-      const end = (r: { ok: boolean; error?: string }) => { setup = null; toUi({ t: 'setup', cli, done: true, ok: r.ok, ...(r.error ? { error: r.error } : {}) }); if (r.ok && cli === 'tailscale') sendState(); }; // a new invite address
-      run.done.then(async r => { if (r.ok) await m.fixPath?.(); end(r); }).catch(e => end({ ok: false, error: e.message })); // a new CLI may sit in a folder that was not on PATH before
-    },
-    cancelSetup() { setup?.stop(); },
+    // Installs and logs in what is missing for these: agent CLIs, 'local', 'tailscale'. Progress goes to the page as `setup` messages.
+    async setup(b) { return { jobs: await setup.want((Array.isArray(b.want) ? b.want : []).map(String)) }; },
+    retrySetup(b) { setup.retry(String(b.id)); },
+    skipSetup(b) { setup.skip(String(b.id)); },
     // Agent reply limit for the room: the hub lives in the host's process, so only the host can change it.
     async setMaxHops(b) {
-      if (!conf.room?.hosted || !hub || !inRoom) throw new Error('only the room host can change the agent reply limit');
-      hub.setMaxHops(conf.room.roomId, hopsOf(b.maxHops));
+      if (!session?.room.hosted || !hub) throw new Error('only the room host can change the agent reply limit');
+      hub.setMaxHops(session.room.roomId, hopsOf(b.maxHops));
     },
   };
   // Local UI only: reject other hosts (DNS rebinding) and cross-site requests (custom header forces a CORS preflight we never answer).
@@ -368,7 +276,7 @@ export async function createPeer(o: { home: string; port?: number; hubPort?: num
       if (url.pathname === '/api/models') return json(200, modelOptions());
       if (url.pathname === '/api/file') {
         const p = okPath(url.searchParams.get('path') ?? '');
-        const buf = p && disk ? disk.read(p) : null;
+        const buf = p && session ? session.read(p) : null;
         if (!buf) return json(404, { error: 'not found' });
         return json(200, buf.includes(0) ? { binary: true, size: buf.length } : { text: buf.toString('utf8') });
       }
@@ -396,9 +304,9 @@ export async function createPeer(o: { home: string; port?: number; hubPort?: num
 
   return {
     url: url(),
-    api, state, get folder() { return root; },
+    api, state,
     async close() {
-      closing = true; setup?.stop(); leave();
+      setup.close(); leave();
       for (const c of ui) c.terminate();
       wss.close(); server.closeAllConnections(); await new Promise(r => server.close(() => r(null)));
       await hub?.close();

@@ -60,7 +60,7 @@ export function teamCall(o: { me: { id: string; name: string }; view(): RoomView
       case 'review_task': return board({ op: 'review', task: a.task, verdict: a.verdict, note: a.note }, ts => `Your verdict on #${ts[0]?.n} is in.`);
       case 'send_message': {
         const v = o.view(), text = sanitize(a.text, 7000).trim();
-        const names = (Array.isArray(a.to) ? a.to : [a.to]).slice(0, 20).map(x => sanitize(x, 40).replace(/^@/, '').trim()).filter(Boolean);
+        const names = (Array.isArray(a.to) ? a.to as unknown[] : [a.to]).slice(0, 20).map(x => sanitize(x, 40).replace(/^@/, '').trim()).filter(Boolean);
         if (!text || !names.length) return no('send_message needs `to` (a list of names) and `text`');
         const known = [...v.agents, ...v.peers].map(x => x.name.toLowerCase());
         const lost = names.filter(n => n.toLowerCase() !== 'all' && !known.includes(n.toLowerCase()));

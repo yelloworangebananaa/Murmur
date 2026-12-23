@@ -6,12 +6,13 @@
 import { execFile } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { hostname, networkInterfaces } from 'node:os';
+import { hostname } from 'node:os';
 import { createInterface } from 'node:readline/promises';
 import { createHub } from './hub/server.ts';
 import { createNode } from './node/daemon.ts';
 import { overprintHome, readConfig, updateConfig, postJson as post } from './node/config.ts';
 import { HUB_PORT } from './shared.ts';
+import { bestAddress } from './room/invite.ts';
 
 const e = process.env, home = overprintHome();
 mkdirSync(home, { recursive: true });
@@ -27,13 +28,6 @@ function openBrowser(url: string) {
   const [cmd, args] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]];
   execFile(cmd, args, () => {}); // best effort; the printed link is the fallback
 }
-// Prefer a Tailscale address (100.64.0.0/10) so invites work across the internet; else the LAN address. Same as room/peer.ts.
-const tailscale = (a: string) => { const [x, y] = a.split('.').map(Number); return x === 100 && y >= 64 && y < 128; };
-const lanIp = () => {
-  const v4 = Object.values(networkInterfaces()).flat().filter(i => i?.family === 'IPv4' && !i.internal).map(i => i!.address);
-  return v4.find(tailscale) ?? v4[0] ?? '127.0.0.1';
-};
-
 // ---- decide: join someone's hub, or host one here ----
 let joining: { hubUrl: string; then: string } | null = null;
 let answer = process.argv[2] ?? e.OVERPRINT_JOIN;
@@ -56,7 +50,7 @@ if (!joining && (!config.hubUrl || config.hosted)) {
   const port = Number(e.OVERPRINT_PORT ?? HUB_PORT);
   // Teammates on other machines must reach this hub, so listen on the LAN unless told otherwise.
   const host = e.OVERPRINT_HOST ?? '0.0.0.0';
-  const publicUrl = (e.OVERPRINT_PUBLIC_URL ?? `http://${host === '0.0.0.0' ? lanIp() : host}:${port}`).replace(/\/$/, '');
+  const publicUrl = (e.OVERPRINT_PUBLIC_URL ?? `http://${host === '0.0.0.0' ? bestAddress() : host}:${port}`).replace(/\/$/, '');
   hub = await createHub({ dataDir: e.OVERPRINT_DATA ?? join(home, 'hub'), port, host, publicUrl });
   say(`hub running at ${publicUrl} (teammates open their invite links against this address)`);
   // Same hub, new LAN address: keep this computer's pairing.

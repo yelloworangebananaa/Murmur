@@ -1,9 +1,11 @@
 // Dialogs: add or change an agent, set up CLIs and API connections, room settings.
-import { $, el, icon, badge, api, attempt, ask, busy, copy, dialog, toast, sentence, CLI } from './ui.js';
+import { $, el, icon, badge, api, attempt, ask, busy, copy, dialog, toast } from './ui.js';
+import { jobList, working } from './jobs.js';
 
 let S = null, clis = null;
 export const setupState = s => { S = s; };
-export const readyClis = () => (clis ?? []).filter(c => c.installed && c.loggedIn !== false);
+export const readyClis = () => (clis ?? []).filter(c => c.ready);
+export const kindLabel = cli => S.kinds.find(k => k.cli === cli)?.label ?? { api: 'API model', custom: 'Custom command' }[cli] ?? cli;
 export async function loadClis() { try { clis = (await api('clis')).clis; } catch { clis ??= []; } return clis; }
 const field = (label, input, help) => el('label', { className: 'field' }, label, input, help && el('span', { className: 'help', textContent: help }));
 const option = (value, text) => el('option', { value, textContent: text });
@@ -77,7 +79,7 @@ export function addAgent(want) { // want: { cli, providerId } to have selected
     async function draw() {
       list.replaceChildren(el('p', { className: 'help', textContent: 'Looking for agents on this computer…' }));
       const found = await loadClis(), main = found.filter(c => c.cli === 'claude' || c.cli === 'codex' || c.installed);
-      const cliRow = c => c.installed && c.loggedIn !== false ? radio({ cli: c.cli, name: { claude: 'Claude', opencode: 'OpenCode' }[c.cli] ?? CLI[c.cli] ?? c.cli }, c.label, 'Ready')
+      const cliRow = c => c.ready ? radio({ cli: c.cli, name: S.kinds.find(k => k.cli === c.cli)?.name ?? c.cli }, c.label, 'Ready')
         : el('button', { type: 'button', className: 'off', onclick: () => { d.close(); connections({ back: true }); } }, el('b', { textContent: c.label }), el('span', { textContent: c.installed ? 'Log in first' : 'Set up' }));
       list.replaceChildren(...main.map(cliRow), ...S.providers.map(p => radio({ cli: 'api', providerId: p.id, name: p.name }, p.name, 'API')),
         el('button', { type: 'button', className: 'off', onclick: () => { d.close(); connections({ back: true, add: true }); } }, el('b', { textContent: 'Another model' }), el('span', { textContent: 'API key or local' })),
@@ -124,43 +126,33 @@ export function agentSettings(a) {
 }
 
 // ---------------- agents and models ----------------
-// One install or login runs at a time. Its state lives here, so closing the dialog does not lose it.
-let running = null, step = '', last = '', page = '', onSetup = null, queue = null;
-export const setQueue = f => { queue = f; }; // the first-run screen takes the messages of its own steps
-export function setupMessage(m) {
-  if (queue?.(m)) return;
-  if (m.line) { last = m.line; if (step === 'login') page = /https:\/\/[^\s"'<>]+/.exec(m.line)?.[0] ?? page; }
-  if (m.done) { running = null; page = ''; last = m.ok ? '' : sentence(m.error || 'That did not finish'); }
-  if (onSetup) onSetup(m); else if (m.done) { const c = clis?.find(x => x.cli === m.cli)?.label ?? 'The agent'; toast(m.ok ? `${c} is ready.` : last, !m.ok); last = ''; loadClis().then(() => document.dispatchEvent(new CustomEvent('clis'))); }
-}
 const PRESET = [['OpenAI', 'openai', 'https://api.openai.com/v1'], ['Anthropic', 'anthropic', 'https://api.anthropic.com'], ['OpenRouter', 'openai', 'https://openrouter.ai/api/v1'], ['Something else', 'openai', '']];
 export function connections({ add: addNow = false, back = false } = {}) { // back: opened from Add an agent, so return there when it worked
   const d = dialog('Agents and models', me => {
     const cliBox = el('ul', { className: 'rows' }), apiBox = el('ul', { className: 'rows' }), formBox = el('div');
-    const line = el('div', { className: 'setup-line', role: 'status' });
-    const drawLine = () => { line.hidden = !last && !page; line.replaceChildren(el('span', { textContent: last }), ...(page ? [el('a', { className: 'btn', href: page, target: '_blank', rel: 'noopener noreferrer', textContent: 'Open the login page' })] : [])); };
-    drawLine();
-    onSetup = m => {
-      drawLine();
-      if (!m.done) return;
-      const at = me.isConnected && back && m.ok; // after an install, stay here when Log in is the next step
-      drawClis().then(() => { if (at && me.isConnected && readyClis().some(c => c.cli === m.cli)) { me.close(); addAgent({ cli: m.cli }); } });
-    };
-    const start = (c, what) => async () => {
-      if (what === 'install' && !await ask(`Install ${c.label}?`, `Overprint will download and run the official ${c.label} installer on this computer.`, 'Install')) return;
-      running = c.cli; step = what; page = ''; last = what === 'login' ? 'Finish logging in from your browser.' : 'Installing…';
-      drawLine(); drawClis(clis);
-      if (!await attempt(api('setupCli', { cli: c.cli, what }))) { running = null; last = ''; drawLine(); drawClis(clis); }
+    const steps = jobList();
+    let hope = null; // the agent this person is setting up right now
+    const start = c => async () => {
+      if (!c.installed && !await ask(`Install ${c.label}?`, `Overprint will download and run the official ${c.label} installer on this computer.`, 'Install')) return;
+      hope = c.cli;
+      if (await attempt(api('setup', { want: [c.cli] }))) drawClis(clis);
     };
     async function drawClis(have) {
       if (!have && !cliBox.firstChild) cliBox.replaceChildren(el('li', { className: 'help', textContent: 'Checking this computer…' }));
       const list = have ?? await loadClis();
       cliBox.replaceChildren(...list.filter(c => ['claude', 'codex'].includes(c.cli) || c.installed).map(c => el('li', {},
         el('span', {}, el('b', { textContent: c.label }), el('span', { className: 'help', textContent: !c.installed ? 'Not on this computer' : c.loggedIn === false ? 'Installed, not logged in' : `Ready${c.version ? `, ${c.version}` : ''}` })),
-        running === c.cli ? el('button', { type: 'button', textContent: 'Cancel', onclick: () => attempt(api('cancelSetup')) })
-          : !c.installed ? (c.canInstall ? el('button', { type: 'button', textContent: 'Install', disabled: !!running, onclick: start(c, 'install') }) : el('a', { className: 'btn', href: c.installUrl, target: '_blank', rel: 'noopener noreferrer', textContent: 'How to install' }))
-          : c.loggedIn === false ? el('button', { type: 'button', textContent: 'Log in', disabled: !!running, onclick: start(c, 'login') }) : null)));
+        c.ready || working(j => j.id.startsWith(`${c.cli}:`)) ? null
+          : c.installed || c.canInstall ? el('button', { type: 'button', textContent: c.installed ? 'Log in' : 'Install', onclick: start(c) })
+          : el('a', { className: 'btn', href: c.installUrl, target: '_blank', rel: 'noopener noreferrer', textContent: 'How to install' }))));
     }
+    const changed = async () => {
+      if (working()) return;
+      await drawClis();
+      if (back && me.isConnected && readyClis().some(c => c.cli === hope)) { me.close(); addAgent({ cli: hope }); }
+    };
+    document.addEventListener('jobs', changed);
+    me.addEventListener('close', () => document.removeEventListener('jobs', changed));
     function drawApis() {
       apiBox.replaceChildren(...(S.providers.length ? S.providers.map(p => el('li', {}, el('span', {}, el('b', { textContent: p.name }), el('span', { className: 'help path', textContent: p.baseUrl })),
         el('span', { className: 'acts' }, el('button', { type: 'button', textContent: 'Change', onclick: () => form(p) }),
@@ -190,9 +182,9 @@ export function connections({ add: addNow = false, back = false } = {}) { // bac
     formBox.append(add);
     drawClis(); drawApis();
     if (addNow) setTimeout(() => form(), 0);
-    return [el('h3', { textContent: 'On this computer' }), cliBox, line, el('h3', { textContent: 'API keys and local models' }), apiBox, formBox];
+    return [el('h3', { textContent: 'On this computer' }), cliBox, steps, el('h3', { textContent: 'API keys and local models' }), apiBox, formBox];
   });
-  d.addEventListener('close', () => { onSetup = null; if (!running) last = ''; document.dispatchEvent(new CustomEvent('clis')); });
+  d.addEventListener('close', () => document.dispatchEvent(new CustomEvent('clis')));
 }
 
 const quote = (dir, os) => os === 'win32' ? `cd "${dir}"` : `cd '${dir.replaceAll("'", `'\\''`)}'`;

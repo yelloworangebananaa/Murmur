@@ -11,7 +11,8 @@ export type ProviderView = { id: string; name: string; style: Style; baseUrl: st
 export type ProviderDraft = { id?: string; name?: string; style: Style; baseUrl: string; key?: string | null }; // key: empty = unchanged, null = remove
 type Saved = { id: string; name: string; style: Style; baseUrl: string; key?: string }; // key: sealed
 
-const LOCAL: [string, string][] = [['Ollama', 'http://127.0.0.1:11434'], ['LM Studio', 'http://127.0.0.1:1234']];
+export const OLLAMA = 'http://127.0.0.1:11434', LOCAL_API = `${OLLAMA}/v1`; // where agents reach a model from the setup
+const LOCAL: [string, string][] = [['Ollama', OLLAMA], ['LM Studio', 'http://127.0.0.1:1234']];
 const LOCAL_MS = 1000;
 
 // For computers without an OS keychain: hides keys from backups and casual reading, not from programs run by this user.

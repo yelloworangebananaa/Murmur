@@ -25,6 +25,9 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 24, cache: npm }
       - run: npm ci
+      - name: Types
+        if: matrix.os == 'ubuntu-latest' && matrix.group == 1
+        run: npm run check
       # Node splits the file list itself, so a new test file always lands in one of the groups.
       - name: Tests
         env:

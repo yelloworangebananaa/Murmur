@@ -1,14 +1,11 @@
 // File and command tools for API agents (CLI agents bring their own). Same path rules as folder sync, and no symlink
 // is ever followed: a link could lead out of the folder, or to a blocked file inside it.
 import { spawn, execFile } from 'node:child_process';
-import { lstatSync, readFileSync, writeFileSync, renameSync, rmSync, mkdirSync, realpathSync, type Stats } from 'node:fs';
+import { lstatSync, readFileSync, realpathSync, type Stats } from 'node:fs';
 import { readdir, readFile, lstat } from 'node:fs/promises';
-import { join, dirname, resolve, isAbsolute, sep } from 'node:path';
-import { newId } from '../shared.ts';
-import { okPath } from './sync.ts';
-import { MAX_FILE } from './room.ts';
+import { join, resolve, isAbsolute, sep } from 'node:path';
+import { MAX_FILE, okPath, writeWhole } from './paths.ts';
 import type { ToolDef, TeamCall } from './tools.ts';
-
 
 const WIN = process.platform === 'win32';
 const READ_LINES = 2000, READ_CHARS = 40_000, LIST_MAX = 1000, WALK_MAX = 20_000, HITS_MAX = 200, SEARCH_MS = 3000;
@@ -61,13 +58,7 @@ export function fileTools(cwd: string, o: { fullAccess?: boolean; signal?: Abort
   function save(f: { rel: string; abs: string; st?: Stats }, text: string) {
     if (f.st && !f.st.isFile()) throw new Error(`${f.rel} is a folder, not a file`);
     if (Buffer.byteLength(text) > MAX_FILE) throw new Error('A shared file can be at most 2 MB');
-    mkdirSync(dirname(f.abs), { recursive: true });
-    const tmp = join(dirname(f.abs), `.overprint-tmp-${newId()}`); // a name folder sync ignores
-    try {
-      writeFileSync(tmp, text, { mode: f.st ? f.st.mode & 0o777 : 0o666 });
-      // Windows refuses to rename over a file an editor holds open; write in place instead.
-      try { renameSync(tmp, f.abs); } catch { writeFileSync(f.abs, text); }
-    } finally { rmSync(tmp, { force: true }); }
+    writeWhole(f.abs, text);
   }
   async function* walk(at: string): AsyncGenerator<string> {
     const dirs = [at];

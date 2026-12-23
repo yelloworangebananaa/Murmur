@@ -15,6 +15,7 @@
   "scripts": {
     "start": "node src/room/main.ts",
     "bench": "node bench/room.mjs",
+    "check": "tsc",
     "test": "node --test --test-concurrency=1 \"test/**/*.test.ts\"",
     "hub": "node src/hub/main.ts",
     "classic": "node src/app.ts",
@@ -30,8 +31,11 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/node": "^24.19.5",
+    "@types/ws": "^8.18.2",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
-    "esbuild": "^0.28.2"
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
   }
 }

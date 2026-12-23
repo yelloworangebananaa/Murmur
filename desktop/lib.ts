@@ -1,19 +1,13 @@
 // The parts of the desktop app that need no Electron, so plain `node --test` can check them.
 import { cpSync, existsSync, renameSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { isId } from '../src/shared.ts';
+import { readInvite } from '../src/room/invite.ts';
 
-// overprint://join#<encoded invite> -> a clean http(s) invite, or null. Any website can open an overprint:// link, so
-// only the exact invite shape gets through, and it is rebuilt from its checked parts.
+// overprint://join#<encoded invite> -> a clean http(s) invite, or null. Any website can open an overprint:// link.
 export function inviteFrom(link: unknown): string | null {
-  if (typeof link !== 'string' || link.length > 4096) return null;
-  const m = /^overprint:\/\/join\/?#(.+)$/i.exec(link); // some systems normalize "join#" to "join/#"
+  const m = typeof link === 'string' && link.length <= 4096 && /^overprint:\/\/join\/?#(.+)$/i.exec(link); // some systems normalize "join#" to "join/#"
   if (!m) return null;
-  let u: URL;
-  try { u = new URL(decodeURIComponent(m[1])); } catch { return null; }
-  const id = /^\/r\/([^/]+)$/.exec(u.pathname)?.[1], key = /^#key=([A-Za-z0-9_-]{1,200})$/.exec(u.hash)?.[1];
-  if (!/^https?:$/.test(u.protocol) || u.username || u.password || u.search || !isId(id) || !key) return null;
-  return `${u.origin}/r/${id}#key=${key}`;
+  try { return readInvite(decodeURIComponent(m[1]))?.link ?? null; } catch { return null; }
 }
 export const inviteFromArgs = (argv: string[]) => argv.map(inviteFrom).find(Boolean) ?? null;
 

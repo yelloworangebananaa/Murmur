@@ -39,8 +39,8 @@ test('room: @all wakes every agent except the sender; @Name wakes one', () => {
   assert.deepEqual(wakes(room.receive(A, { t: 'feed', agentId: 'a-ag', text: '@all go', hops: 0 })), [['b', 1], ['c', 1]]);
   assert.deepEqual(wakes(room.receive(B, { t: 'say', text: '@all go' })), [['a', 0], ['b', 0], ['c', 0]]); // a human wakes their own agent too
   assert.deepEqual(wakes(room.receive(C, { t: 'say', text: 'hi @bob' })), [['b', 0]]);
-  const as = (out: Out[]) => out.flatMap(o => o.m.t === 'wake' ? [o.m.as] : []);
-  assert.deepEqual([as(room.receive(C, { t: 'say', text: 'hi @bob' })), as(room.receive(A, { t: 'feed', agentId: 'a-ag', text: '@Bob hi', hops: 0 }))], [['person'], [undefined]]); // only people interrupt
+  const now = (out: Out[]) => out.flatMap(o => o.m.t === 'wake' ? [o.m.now] : []);
+  assert.deepEqual([now(room.receive(C, { t: 'say', text: 'hi @bob' })), now(room.receive(A, { t: 'feed', agentId: 'a-ag', text: '@Bob hi', hops: 0 }))], [[true], [undefined]]); // only people interrupt
   assert.deepEqual(wakes(room.receive(C, { t: 'feed', agentId: 'not-mine', text: '@all' })), []); // agent ids are per owner
 });
 

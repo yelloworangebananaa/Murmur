@@ -12,6 +12,7 @@ import { hkdfSync, createCipheriv, createDecipheriv, randomBytes } from 'node:cr
 import { EventEmitter } from 'node:events';
 import { sanitize, isId } from '../shared.ts';
 import { LIVE_MAX, type LiveMsg } from './live.ts';
+import type { Job } from './setup.ts';
 import { boardOp, cleanTasks, type BoardOp, type BoardView, type Task } from './board.ts';
 
 export const MAX_FRAME = 8 << 20; // a 2 MB file is ~2.7 MB as base64 plus envelope
@@ -45,7 +46,8 @@ export function session(roomKey: string, serverNonce: string, clientNonce: strin
 
 // ---------------- message catalog ----------------
 export type Ev = { id: string; at: number; kind: 'chat' | 'agent' | 'tool' | 'note' | 'error'; from: string; fromKind: 'human' | 'agent' | 'system';
-  color?: string; agentId?: string; to?: string[]; text: string; hops?: number };
+  color?: string; agentId?: string; to?: string[]; text: string; hops?: number;
+  path?: string }; // path: the shared file a tool step is about
 // status: idle | working | stopped (its owner pressed stop). seen: number of the last wake this agent received, so the hub
 // can tell "idle" from "idle, but a wake is on its way".
 export type AgentInfo = { id: string; name: string; cli: string; model?: string; effort?: string; status: string; doing?: string; claims?: string[]; seen?: number };
@@ -55,7 +57,7 @@ export type Hello = { peerId: string; name: string; folder: string; os: string }
 export type PeerMsg =
   | { t: 'file'; path: string; deleted?: boolean; b64?: string; hash?: string; base?: string; agent?: string }
   | { t: 'agents'; list: AgentInfo[] }
-  | { t: 'say' | 'feed'; text: string; agentId?: string; kind?: string; hops?: number }
+  | { t: 'say' | 'feed'; text: string; agentId?: string; kind?: string; hops?: number; path?: string }
   | { t: 'board'; rid: string; agentId?: string; op: BoardOp } // agentId must belong to the sender; none = the person
   | LiveMsg // what an agent is typing, see live.ts
   | { t: 'job'; text: string } // a person gives the whole team a task
@@ -69,13 +71,13 @@ export type HubMsg =
   | { t: 'history'; feed: Ev[] }
   | { t: 'feed'; ev: Ev }
   | { t: 'presence'; peers: any[]; agents: any[]; maxHops?: number | null }
-  | { t: 'wake'; agentId: string; from: string; text: string; hops: number; seq?: number; as?: WakeAs }
+  | { t: 'wake'; agentId: string; from: string; text: string; hops: number; seq?: number; as?: WakeAs; now?: boolean }
   | { t: 'board'; board: BoardView }
   | LiveMsg
   | Reply;
-// What a wake is for, when the board cannot tell: split a job into tasks, sum up a finished one, or answer a person who
-// mentioned the agent, which cannot wait for the end of a long turn.
-export type WakeAs = 'job' | 'summary' | 'person';
+// What a wake is for, when the board cannot tell: split a job into tasks, or sum up a finished one. Whether it is urgent is
+// `now`: a person is waiting, who should not have to wait for the end of a long turn.
+export type WakeAs = 'job' | 'summary';
 // peer -> its local UI (web/app.js)
 export type UiMsg =
   | { t: 'state'; [k: string]: unknown }
@@ -85,7 +87,7 @@ export type UiMsg =
   | { t: 'files'; paths: string[] }
   | { t: 'file'; path: string; by?: string; color?: string; deleted?: boolean }
   | { t: 'board'; board: BoardView }
-  | { t: 'setup'; cli: string; line?: string; done?: boolean; ok?: boolean; error?: string };
+  | { t: 'setup'; jobs: Job[] };
 
 // Agent names are @mention targets: letters, numbers, - and _ only.
 export const agentName = (s: unknown) => sanitize(s, 32).replace(/[^A-Za-z0-9_-]/g, '');
@@ -109,7 +111,7 @@ export function peerMsg(m: any): PeerMsg | null {
     status: sanitize(a.status, 20), doing: sanitize(a.doing, 200), claims: (Array.isArray(a.claims) ? a.claims : []).slice(0, 30).map((c: unknown) => sanitize(c, 200)),
     ...(Number.isSafeInteger(a.seen) ? { seen: a.seen } : {}) })) };
   if (m.t === 'say' || m.t === 'feed') return { t: m.t, text: String(m.text ?? ''), agentId: m.agentId ? String(m.agentId) : undefined,
-    kind: typeof m.kind === 'string' ? m.kind : undefined, hops: Number(m.hops) || 0 };
+    kind: typeof m.kind === 'string' ? m.kind : undefined, hops: Number(m.hops) || 0, ...(typeof m.path === 'string' ? { path: m.path } : {}) };
   if (m.t === 'board') {
     if (!isId(m.rid) || (m.agentId !== undefined && !isId(m.agentId))) return null;
     try { return { t: 'board', rid: m.rid, agentId: m.agentId, op: boardOp(m.op) }; } catch { return null; } // peers check it first, with the reason
@@ -132,7 +134,7 @@ export function hubMsg(m: any): HubMsg | null {
     case 'feed': return obj(m.ev) ? m : null;
     case 'presence': return Array.isArray(m.peers) && Array.isArray(m.agents) ? { ...m, maxHops: okHops(m.maxHops) } : null;
     case 'wake': return { t: 'wake', agentId: String(m.agentId), from: sanitize(m.from, 40), text: sanitize(m.text, 8000), hops: Number(m.hops) || 0,
-      ...(Number.isSafeInteger(m.seq) ? { seq: m.seq } : {}), ...(['job', 'summary', 'person'].includes(m.as) ? { as: m.as } : {}) };
+      ...(Number.isSafeInteger(m.seq) ? { seq: m.seq } : {}), ...(['job', 'summary'].includes(m.as) ? { as: m.as } : {}), ...(m.now === true ? { now: true } : {}) };
     case 'board': return obj(m.board) ? { t: 'board', board: { lead: isId(m.board.lead) ? m.board.lead : null, tasks: cleanTasks(m.board.tasks) } } : null;
     case 'live': return liveMsg(m);
     case 'reply': return !isId(m.rid) ? null : { t: 'reply', rid: m.rid, ok: m.ok === true, ...(m.error ? { error: sanitize(m.error, 500) } : {}), ...(Array.isArray(m.tasks) ? { tasks: cleanTasks(m.tasks) } : {}) };

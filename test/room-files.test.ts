@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileTools } from '../src/room/files.ts';
-import { MAX_FILE } from '../src/room/room.ts';
+import { MAX_FILE } from '../src/room/paths.ts';
 
 const POSIX = process.platform !== 'win32';
 const temp = () => mkdtempSync(join(tmpdir(), 'overprint-files-'));

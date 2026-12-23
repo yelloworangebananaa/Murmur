@@ -5,24 +5,9 @@ import { delimiter, isAbsolute, join } from 'node:path';
 import { WIN, lines, spawnChild } from '../claude.ts';
 import { redact, sanitize } from '../shared.ts';
 import { ANSI } from './agent.ts';
+import { KINDS, kindOf, type Kind } from './kinds.ts';
 
-export type CliStatus = { cli: string; label: string; installed: boolean; version?: string; loggedIn: boolean | null; canInstall: boolean; installUrl: string };
-type Cli = { label: string; url: string; sh?: string; ps?: string; env?: Record<string, string>; login?: string[]; status?: string[]; loggedIn?: (out: string, ok: boolean) => boolean | null };
-
-// Official one-line installers, from each CLI's own docs (checked 2026-12-22). Listed only when they need no Node, npm,
-// sudo or terminal: Gemini's docs offer npm and Homebrew only, and OpenCode's script does not run in PowerShell.
-const CLIS: Record<string, Cli> = {
-  claude: { label: 'Claude Code', url: 'https://code.claude.com/docs/en/setup',
-    sh: 'curl -fsSL https://claude.ai/install.sh | bash', ps: 'irm https://claude.ai/install.ps1 | iex',
-    login: ['auth', 'login'], status: ['auth', 'status'],
-    loggedIn: out => { try { const v = JSON.parse(out).loggedIn; return typeof v === 'boolean' ? v : null; } catch { return null; } } },
-  codex: { label: 'Codex', url: 'https://developers.openai.com/codex/cli',
-    sh: 'curl -fsSL https://chatgpt.com/codex/install.sh | sh', ps: 'irm https://chatgpt.com/codex/install.ps1 | iex', env: { CODEX_NON_INTERACTIVE: '1' },
-    login: ['login'], status: ['login', 'status'], loggedIn: (out, ok) => (/not logged in/i.test(out) ? false : ok ? true : null) },
-  gemini: { label: 'Gemini CLI', url: 'https://github.com/google-gemini/gemini-cli#-installation' },
-  opencode: { label: 'OpenCode', url: 'https://opencode.ai/docs/', sh: 'curl -fsSL https://opencode.ai/v2/install | bash' },
-  aider: { label: 'Aider', url: 'https://aider.chat/docs/install.html', sh: 'curl -LsSf https://aider.chat/install.sh | sh', ps: 'irm https://aider.chat/install.ps1 | iex' },
-};
+export type CliStatus = { cli: string; label: string; installed: boolean; version?: string; loggedIn: boolean | null; ready: boolean; canInstall: boolean; canLogin: boolean; installUrl: string };
 const CHECK_MS = 8000, SHELL_MS = 8000, SETUP_MS = 15 * 60_000;
 export const DOWNLOAD_MS = 3 * 3600_000; // Ollama is a 2 GB download; the person can always skip it
 
@@ -64,26 +49,26 @@ function run(argv: string[], ms: number): Promise<{ ok: boolean; out: string }> 
   });
 }
 async function loggedIn(cli: string): Promise<boolean | null> {
-  const c = CLIS[cli];
+  const c = KINDS[cli];
   if (!c.status || !c.loggedIn) return null;
   const r = await run([cli, ...c.status], CHECK_MS);
   return c.loggedIn(r.out, r.ok);
 }
-const installer = (c: Cli) => (WIN ? c.ps && ['powershell', '-ExecutionPolicy', 'ByPass', '-c', c.ps]
+const installer = (c: Kind) => (WIN ? c.ps && ['powershell', '-ExecutionPolicy', 'ByPass', '-c', c.ps]
   : c.sh && which('curl') ? ['bash', '-c', `set -o pipefail; ${c.sh}`] : undefined); // pipefail: a failed download is a failure
 
-export const cliStatus = (): Promise<CliStatus[]> => Promise.all(Object.entries(CLIS).map(async ([cli, c]) => {
-  const base = { cli, label: c.label, canInstall: !!installer(c), installUrl: c.url };
-  if (!which(cli)) return { ...base, installed: false, loggedIn: null };
+export const cliStatus = (): Promise<CliStatus[]> => Promise.all(Object.entries(KINDS).map(async ([cli, c]) => {
+  const base = { cli, label: c.label, canInstall: !!installer(c), canLogin: !!c.login, installUrl: c.url };
+  if (!which(cli)) return { ...base, installed: false, loggedIn: null, ready: false };
   const [v, login] = await Promise.all([run([cli, '--version'], CHECK_MS), loggedIn(cli)]);
   const version = v.ok ? /\d+\.\d+[\w.-]*/.exec(v.out)?.[0] : undefined;
-  return { ...base, installed: true, ...(version && { version }), loggedIn: login };
+  return { ...base, installed: true, ...(version && { version }), loggedIn: login, ready: login !== false };
 }));
 
 // ---- setup ----
 export type Setup = { done: Promise<{ ok: boolean; error?: string }>; stop(): void };
 export function runSetup(cli: string, what: 'install' | 'login', onLine: (line: string) => void): Setup {
-  const c = Object.hasOwn(CLIS, cli) ? CLIS[cli] : undefined;
+  const c = kindOf(cli);
   const no = (error: string) => ({ done: Promise.resolve({ ok: false, error }), stop() {} });
   if (!c || (what !== 'install' && what !== 'login')) return no('unknown agent');
   const argv = what === 'install' ? installer(c) : c.login && [cli, ...c.login];

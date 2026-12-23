@@ -126,8 +126,8 @@ test('board API: people run every operation, refusals come back as errors, the b
   const f = fakes(async () => { await new Promise(r => setTimeout(r, 60_000).unref()); }), home = tmp(), o = { home, parts: f.parts, pickFolder: async () => '/picked' };
   let A = await host(o);
   try {
-    assert.match((await post(A, 'job', { text: 'x' })).error, /not connected/);
-    assert.match((await post(A, 'board', { op: 'clear' })).error, /not connected/);
+    assert.match((await post(A, 'job', { text: 'x' })).error, /open a room first/);
+    assert.match((await post(A, 'board', { op: 'clear' })).error, /open a room first/);
     assert.equal((await post(A, 'pickFolder', {})).folder, '/picked');
     await A.api.create({ name: 'gio', room: 'x', folder: tmp() });
     await until('connected', () => A.state().room?.connected);
@@ -155,42 +155,42 @@ test('board API: people run every operation, refusals come back as errors, the b
   } finally { await A.close(); }
 });
 
-test('an invite copied after Tailscale connects carries the new address, with the room still open', async () => {
-  const old = process.env.OVERPRINT_PUBLIC_HOST, invites: string[] = [], ids = new Set<string>();
-  process.env.OVERPRINT_PUBLIC_HOST = '192.168.1.5';
-  const A = await host({ publicHost: undefined, parts: { clis: async () => ({}), needs: async () => ({ runNeed: () => { process.env.OVERPRINT_PUBLIC_HOST = '100.64.1.2'; return { done: Promise.resolve({ ok: true }), stop() {} }; } }) } });
+const MISSING = { os: 'darwin', ram: 16, ollama: { installed: false, running: false, canInstall: true }, model: { name: 'm', from: 'm:1', gb: 1, ready: false, url: 'http://127.0.0.1:11434/v1' }, tailscale: { installed: false, connected: false, canInstall: true } };
+
+test('inviting a friend sets Tailscale up, and the link then carries the new address with the room still open', async () => {
+  const states: any[] = [], nets = ['192.168.1.5'];
+  const A = await host({ publicHost: undefined, addresses: () => nets, parts: { clis: async () => ({ fixPath: async () => {} }), needs: async () => ({ needs: async () => MISSING, runNeed: () => { nets.push('100.64.1.2'); return { done: Promise.resolve({ ok: true }), stop() {} }; } }) } });
   const ws = new WebSocket(A.url.replace('http', 'ws') + '/ws', { origin: A.url });
-  ws.on('message', d => { const m = JSON.parse(String(d)); if (m.t === 'state' && m.room) { invites.push(m.room.invite); ids.add(m.room.id); } });
+  ws.on('message', d => { const m = JSON.parse(String(d)); if (m.t === 'state' && m.room) states.push(m.room); });
   try {
     await new Promise(ok => ws.once('open', ok));
     await post(A, 'create', { name: 'Ana', room: 'r', folder: tmp() });
-    await until('the first invite', () => invites.length);
-    assert.match(invites[0], /^http:\/\/192\.168\.1\.5:/);
-    await post(A, 'setupCli', { cli: 'tailscale', what: 'install' });
-    await until('the new invite', () => invites.at(-1)!.startsWith('http://100.64.1.2:'));
-    assert.equal(invites.at(-1)!.split('/r/')[1], invites[0].split('/r/')[1]); // same room, same key
-    assert.deepEqual([...ids], [invites[0].split('/r/')[1].split('#')[0]]); // the page tells rooms apart by this, so it keeps drafts and the open file
-  } finally { ws.close(); await A.close(); if (old === undefined) delete process.env.OVERPRINT_PUBLIC_HOST; else process.env.OVERPRINT_PUBLIC_HOST = old; }
+    const first = await post(A, 'invite', { check: true });
+    assert.deepEqual([first.reach, A.state().setup], ['wifi', []]); // only looked
+    assert.match(first.link, /^http:\/\/192\.168\.1\.5:/);
+    assert.equal((await post(A, 'invite', {})).reach, 'wifi');
+    await until('Tailscale is set up', () => A.state().setup[0]?.state === 'done');
+    assert.equal(A.state().setup[0].title, 'Install Tailscale');
+    const now = await post(A, 'invite', {});
+    assert.equal(now.reach, 'tailscale');
+    assert.ok(now.link.startsWith('http://100.64.1.2:'));
+    assert.equal(now.link.split('/r/')[1], first.link.split('/r/')[1]); // same room, same key
+    await until('the page knows', () => states.at(-1)?.invite === now.link);
+    assert.equal(new Set(states.map(r => r.id)).size, 1); // the page tells rooms apart by this, so it keeps drafts and the open file
+  } finally { ws.close(); await A.close(); }
 });
 
-test('CLI setup: one at a time, progress over the page socket, cancel works', async () => {
-  const f = fakes(async () => {}), A = await host({ parts: f.parts }), got: any[] = [];
-  const ws = new (await import('ws')).WebSocket(`${A.url.replace('http', 'ws')}/ws`, { origin: A.url });
-  ws.on('message', d => { const m = JSON.parse(String(d)); if (m.t === 'setup') got.push(m); });
-  await new Promise(r => ws.on('open', r));
+test('joining a room on Tailscale sets it up on the friend\'s computer too', async () => {
+  const ran: string[] = [], A = await host({ addresses: () => ['192.168.1.5'], parts: { clis: async () => ({ fixPath: async () => {} }), needs: async () => ({ needs: async () => MISSING, runNeed: (id: string) => { ran.push(id); return { done: new Promise(() => {}), stop() {} }; } }) } });
   try {
-    assert.equal((await post(A, 'clis', {})).clis[0].cli, 'claude');
-    assert.equal((await post(A, 'setupCli', { cli: 'claude', what: 'rm' })).status, 400);
-    assert.equal((await post(A, 'setupCli', { cli: 'claude', what: 'install' })).ok, true);
-    assert.match((await post(A, 'setupCli', { cli: 'codex', what: 'login' })).error, /still running/);
-    f.lines.end({ ok: true });
-    await until('done', () => got.some(m => m.done));
-    assert.deepEqual(got, [{ t: 'setup', cli: 'claude', line: 'install claude' }, { t: 'setup', cli: 'claude', done: true, ok: true }]);
-    assert.ok(f.lines.fixed);
-    await post(A, 'setupCli', { cli: 'codex', what: 'login' });
-    await post(A, 'cancelSetup', {});
-    await until('cancelled', () => got.at(-1).error === 'cancelled');
-  } finally { ws.close(); await A.close(); }
+    await A.api.join({ name: 'sam', link: 'http://192.168.1.9:7341/r/abc#key=k', folder: tmp() });
+    await A.api.leave({});
+    assert.deepEqual(A.state().setup, []);
+    await A.api.join({ name: 'sam', link: 'http://100.64.1.2:7341/r/abc#key=k', folder: tmp() });
+    await until('Tailscale starts', () => ran.length);
+    assert.deepEqual([ran, A.state().room!.reachable, A.state().setup[0].state], [['tailscale'], false, 'busy']);
+    await assert.rejects(async () => A.api.join({ name: 'sam', link: 'http://100.64.1.2:7341/r/abc?key=k', folder: tmp() }), /not an invite link/);
+  } finally { await A.close(); }
 });
 
 test('local server: /mcp needs a local host and a live token; pages carry a content policy; only plain names are served', async () => {

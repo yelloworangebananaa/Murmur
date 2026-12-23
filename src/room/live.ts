@@ -1,7 +1,7 @@
 // What an agent is typing right now: chat text, or the contents of a file. Shown to the room while it happens and
 // never stored; the finished message or the synced file replaces it.
 import { sanitize } from '../shared.ts';
-import { okPath } from './sync.ts';
+import { okPath } from './paths.ts';
 
 // path: a file it is writing. old: the text in that file it is replacing.
 export type Draft = { text: string; path?: string; old?: string };

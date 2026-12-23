@@ -5,7 +5,8 @@ import { createServer } from 'node:http';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { isTailscale, modelFor, needs, ollamaSteps, pullModel, runNeed, tailscaleSteps } from '../src/room/needs.ts';
+import { isTailscale } from '../src/room/invite.ts';
+import { modelFor, needs, ollamaSteps, pullModel, runNeed, tailscaleSteps } from '../src/room/needs.ts';
 
 test('the model fits the memory of the computer', () => {
   assert.deepEqual([8, 16, 32, 48].map(g => modelFor(g).from), ['qwen3.5:4b', 'qwen3.5:9b', 'qwen3.5:9b', 'qwen3.6:27b']);

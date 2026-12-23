@@ -10,7 +10,7 @@ import { newId, newToken, sanitize } from '../shared.ts';
 import { accept, deny, MAX_FRAME, type Channel, type PeerMsg, type Sock } from './wire.ts';
 import { Room, MAX_HOPS, type Member, type Out } from './room.ts';
 
-export { merge3, blockedPath, MAX_FILE, MAX_HOPS, type Ev } from './room.ts';
+export { merge3, MAX_HOPS, type Ev } from './room.ts';
 export const ROOM_HUB_PORT = 7440;
 const FAIL_MAX = 10, FAIL_WINDOW = 10 * 60_000;
 

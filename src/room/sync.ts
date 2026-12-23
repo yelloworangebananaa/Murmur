@@ -1,17 +1,15 @@
 // Live folder sync, this computer's side. Owns `known` (path -> hash both we and the hub agree on; a disk hash that
 // differs from it is a local edit) and decides, per path, between what the room has, what is on disk and what we last
 // agreed on. Disk access goes through a Disk adapter: fsDisk() for a real folder, memDisk() for tests.
-import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync, lstatSync, readdirSync, renameSync, rmSync, realpathSync, watch } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync, lstatSync, readdirSync, renameSync, realpathSync, watch } from 'node:fs';
 import { basename, join, dirname, resolve, sep } from 'node:path';
 import { execFile } from 'node:child_process';
 import { homedir } from 'node:os';
-import { newId, sha256, safeRelPath } from '../shared.ts';
-import { blockedPath, MAX_FILE } from './room.ts';
+import { newId, sha256 } from '../shared.ts';
+import { isTmp, MAX_FILE, okPath, SKIP, writeWhole } from './paths.ts';
 import type { HubMsg, PeerMsg, UiMsg } from './wire.ts';
 
 const parent = (p: string) => p.slice(0, Math.max(0, p.lastIndexOf('/')));
-const SKIP = new Set(['.git', '.overprint', '.murmur', 'node_modules', '.DS_Store', 'dist', 'build', '.next', '__pycache__', '.venv', 'venv', 'target']);
-export const okPath = (p: string) => { const s = safeRelPath(p); return s && !s.split('/').some(x => SKIP.has(x)) && !blockedPath(s) ? s : null; };
 
 // A changed file is sent once it has been left alone for a while: SETTLE_MS in general, QUICK_MS for a finished-looking save.
 const SETTLE_MS = 200, QUICK_MS = 20, QUICK_MAX = 64;
@@ -216,11 +214,7 @@ export function fsDisk(folder: string, room: string, tell: (text: string) => voi
           }
           return !existsSync(abs);
         }
-        mkdirSync(dirname(abs), { recursive: true });
-        const tmp = join(dirname(abs), `.overprint-tmp-${newId()}`);
-        writeFileSync(tmp, buf);
-        // Windows refuses to rename over a file an editor holds open; write in place instead.
-        try { renameSync(tmp, abs); } catch { writeFileSync(abs, buf); rmSync(tmp, { force: true }); }
+        writeWhole(abs, buf);
         return true;
       } catch { return false; }
     },
@@ -264,7 +258,7 @@ export function fsDisk(folder: string, room: string, tell: (text: string) => voi
         const rel = f ? String(f).split(sep).join('/') : '';
         if (!rel || rel.split('/').includes('.git') || basename(rel) === '.gitignore') shared = new Set();
         const p = okPath(rel);
-        if (!p || p.includes('.overprint-tmp-')) return;
+        if (!p || isTmp(p)) return;
         const now = performance.now(), e = waiting.get(p);
         if (e) e.last = now; else waiting.set(p, { last: now, since: now, ...glance(p), slow: false });
         flushT ??= setTimeout(look, QUICK_MS / 2);
@@ -277,7 +271,7 @@ export function fsDisk(folder: string, room: string, tell: (text: string) => voi
 
 // In memory, for tests: path -> contents. Same filtering as the real folder minus .gitignore.
 export function memDisk(init: Record<string, string> = {}, known: Record<string, string> = {}) {
-  const files = new Map(Object.entries(init).map(([p, s]) => [p, Buffer.from(s)]));
+  const files = new Map<string, Buffer>(Object.entries(init).map(([p, s]) => [p, Buffer.from(s)]));
   let k = new Map(Object.entries(known));
   return {
     read: (p: string) => files.get(p) ?? null, has: (p: string) => files.has(p),

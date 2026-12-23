@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { folderSync, memDisk, fsDisk } from '../src/room/sync.ts';
-import { MAX_FILE } from '../src/room/room.ts';
+import { MAX_FILE } from '../src/room/paths.ts';
 import { sha256 } from '../src/shared.ts';
 
 const h = (s: string) => sha256(Buffer.from(s));
@@ -249,4 +249,12 @@ test('sync: a room file that cannot be written here is not deleted for the other
   for (let i = 0; i < 2; i++) { x.s.offline(); await x.join({ target: 't', link: 'v1' }); }
   assert.deepEqual(x.paths(), []);
   x.disk.close();
+});
+
+test('an edit from a friend keeps the file executable', { skip: process.platform === 'win32' }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'overprint-mode-')), disk = fsDisk(dir, 'r', () => {});
+  writeFileSync(join(dir, 'run.sh'), 'v1'); chmodSync(join(dir, 'run.sh'), 0o755);
+  disk.write('run.sh', Buffer.from('v2'));
+  assert.deepEqual([readFileSync(join(dir, 'run.sh'), 'utf8'), statSync(join(dir, 'run.sh')).mode & 0o777], ['v2', 0o755]);
+  disk.close();
 });

@@ -5,7 +5,7 @@ import { request as httpsRequest } from 'node:https';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { newId, redact, sha256 } from '../shared.ts';
 import { draftOf, type OnLive, type Read } from './live.ts';
-import { okPath } from './sync.ts';
+import { okPath } from './paths.ts';
 import { fileTools } from './files.ts';
 import type { ToolDef, TeamCall } from './tools.ts';
 import type { Out } from './agent.ts';
@@ -304,7 +304,7 @@ const toolLine = (c: Call, cwd: string) => { // same short form as agent.ts, so 
 export function runApiTurn(o: { provider: Provider; model: string; prompt: string; cwd: string; history: unknown[]; fullAccess?: boolean; teamTools: ToolDef[]; callTeam: TeamCall; onOut: Out; onLive?: OnLive;
   limits?: Partial<typeof LIMITS> }): { done: Promise<void>; stop(): void } {
   const lim = { ...LIMITS, ...o.limits }, p = o.provider, h = o.history as any[], ac = new AbortController(), signal = ac.signal;
-  const show: Out = (kind, text) => { if (text) o.onOut(kind, scrub(text, p.key, kind === 'error' ? 6 : 12)); };
+  const show: Out = (kind, text, path) => { if (text) o.onOut(kind, scrub(text, p.key, kind === 'error' ? 6 : 12), ...(path ? [path] : [])); };
   // Text on its way out may end inside the key; that end waits until it is clear what it is.
   const safe = (s: string) => {
     const key = p.key && p.key.length >= 12 ? p.key : ''; // same limit as show()
@@ -353,7 +353,7 @@ export function runApiTurn(o: { provider: Provider; model: string; prompt: strin
       if (cut) return { ok: false, text: 'Your reply was cut off at the length limit, so this did not run. Send it again in smaller parts.' };
       if (c.bad) return { ok: false, text: c.bad };
       if (!names.has(c.name)) return { ok: false, text: `No tool named "${c.name}". Tools: ${[...names].join(', ')}` };
-      show('tool', toolLine(c, o.cwd));
+      show('tool', toolLine(c, o.cwd), typeof c.args.path === 'string' ? c.args.path : undefined);
       try { return mine.has(c.name) ? await files.call(c.name, c.args) : await Promise.race([o.callTeam(c.name, c.args), stopped]); }
       catch (e: any) { return { ok: false, text: String(e?.message ?? e) }; }
     }

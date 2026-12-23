@@ -1,12 +1,13 @@
 // One room's domain, no sockets: live files (3-way merge when two people edit the same file at once), the shared
 // feed where humans and agents talk, and who is here. Every method returns addressed messages for the hub to deliver.
 import { diff3Merge, diffComm } from 'node-diff3';
-import { newId, sha256, sanitize, safeRelPath, denied } from '../shared.ts';
+import { newId, sha256, sanitize, safeRelPath } from '../shared.ts';
+import { blockedPath, MAX_FILE } from './paths.ts';
 import { Board, type Mate } from './board.ts';
 import { okHops, type Ev, type AgentInfo, type Hello, type HubMsg, type PeerMsg, type WakeAs } from './wire.ts';
 
 export type { Ev } from './wire.ts';
-export const MAX_FILE = 2 << 20, MAX_HOPS = 4; // MAX_HOPS: default agent reply limit for new rooms
+export const MAX_HOPS = 4; // MAX_HOPS: default agent reply limit for new rooms
 const COLORS = ['#2f5fd0', '#ff5c9e', '#ffc917', '#00a19b', '#ff7a2e', '#7b4bc9', '#c92a22', '#8cc63e']; // spot inks, one per person
 const FEED_KEEP = 1000, RECENT_KEEP = 4000, MAX_FILES = 20000, POSTS_PER_10S = 120, LIVE_PER_10S = 600;
 
@@ -15,16 +16,6 @@ export type Member = Hello & { id: string; color: string; agents: AgentInfo[]; w
   sent: Map<string, number> }; // agent id -> number of the last wake sent to it
 // to: only that member; otherwise everyone in the room except `except`.
 export type Out = { to?: Member; except?: Member; m: HubMsg };
-
-// Never synced: git internals, Overprint state, secrets, and agent CLI config (a friend could otherwise plant hooks,
-// MCP servers or permission rules that run commands on your computer the next time your agent starts).
-// Case-folded and trailing dots/spaces dropped: on macOS/Windows ".GIT" or ".git." is the same folder as ".git".
-// ponytail: denylist of known CLIs; add new agent CLIs' config names here.
-const BLOCKED = new Set(['.git', 'git~1', '.overprint', '.murmur', '.claude', '.codex', '.gemini', '.opencode', '.mcp.json', 'opencode.json', 'opencode.jsonc', '.aider.conf.yml']);
-export const blockedPath = (p: string) => {
-  const parts = p.split('/').map(x => x.toLowerCase().replace(/[. ]+$/, ''));
-  return parts.some(x => BLOCKED.has(x) || x.includes(':')) || denied(parts.join('/'));
-};
 
 // Three-way merge of text, line by line; null for binary. Conflicts come back with the same markers `git merge-file`
 // writes, without needing git. latin1 keeps every byte as it was, whatever the file's encoding.
@@ -50,6 +41,8 @@ export function merge3(cur: Buffer, base: Buffer, inc: Buffer): { out: Buffer; c
   const buf = Buffer.from(out, 'latin1');
   return buf.length <= MAX_FILE ? { out: buf, clean } : null;
 }
+
+const shared = (p?: string) => p !== undefined && safeRelPath(p) === p && !blockedPath(p);
 
 export class Room {
   peers = new Map<string, Member>();
@@ -108,7 +101,7 @@ export class Room {
     if (now - p.win > 10_000) { p.win = now; p.posts = p.live = 0; }
     // Drafts have their own, larger allowance, so that typing never costs an agent a real message. A lost piece is harmless.
     if (m.t === 'live') {
-      if (++p.live <= LIVE_PER_10S && p.agents.some(a => a.id === m.agentId) && (m.path === undefined || (safeRelPath(m.path) === m.path && !blockedPath(m.path)))) this.all(m);
+      if (++p.live <= LIVE_PER_10S && p.agents.some(a => a.id === m.agentId) && (m.path === undefined || shared(m.path))) this.all(m);
       return this.flush();
     }
     // Chat/agent spam cap. Status still counts but is never dropped: the board would wait forever for a lost "idle".
@@ -137,14 +130,14 @@ export class Room {
       this.post({ kind: 'chat', from: p.name, fromKind: 'human', color: p.color, text: m.text }, false);
       const lead = this.board.leader(this.mates());
       this.board.person(lead ? [lead.id] : []);
-      if (lead) this.wake(lead.id, p.name, m.text, 0, 'job');
+      if (lead) this.wake(lead.id, p.name, m.text, 0, 'job', true);
       else this.post({ kind: 'note', from: 'overprint', fromKind: 'system', text: 'No agent is in the room yet. Add one, then give the job again.' });
     } else {
       const a = m.agentId ? p.agents.find(x => x.id === m.agentId) : undefined;
       if (m.agentId && !a) return [];
       if (!a) this.board.person();
       const kind = a ? (['agent', 'tool', 'error'].includes(m.kind!) ? m.kind as Ev['kind'] : 'agent') : 'chat';
-      this.post({ kind, from: a ? a.name : p.name, fromKind: a ? 'agent' : 'human', color: p.color, agentId: a?.id, text: m.text, hops: a ? m.hops : 0 });
+      this.post({ kind, from: a ? a.name : p.name, fromKind: a ? 'agent' : 'human', color: p.color, agentId: a?.id, text: m.text, hops: a ? m.hops : 0, ...(kind === 'tool' && shared(m.path) ? { path: m.path } : {}) });
     }
     return this.flush();
   }
@@ -162,11 +155,11 @@ export class Room {
     for (const w of d.wakes) this.wake(w.agentId, 'overprint', w.text, 0, w.as);
   }
   private reply(to: Member, rid: string, error: string) { this.out.push({ to, m: { t: 'reply', rid, ok: false, error } }); }
-  private wake(agentId: string, from: string, text: string, hops: number, as?: WakeAs) {
+  private wake(agentId: string, from: string, text: string, hops: number, as?: WakeAs, now = false) {
     const p = [...this.peers.values()].find(x => x.agents.some(a => a.id === agentId));
     if (!p) return;
     p.sent.set(agentId, ++this.seq);
-    this.out.push({ to: p, m: { t: 'wake', agentId, from, text, hops, seq: this.seq, ...(as ? { as } : {}) } });
+    this.out.push({ to: p, m: { t: 'wake', agentId, from, text, hops, seq: this.seq, ...(as ? { as } : {}), ...(now ? { now } : {}) } });
   }
 
   private flush() { const o = this.out; this.out = []; return o; }
@@ -191,7 +184,7 @@ export class Room {
         return this.post({ kind: 'note', from: 'overprint', fromKind: 'system', text: `Paused the agent back-and-forth after ${this.maxHops} replies. Mention an agent to continue.` });
       }
       if (ev.fromKind === 'human') this.board.person(targets.map(a => a.id)); // spoken to: worth trying again
-      for (const a of targets) this.wake(a.id, ev.from, ev.text, hops, ev.fromKind === 'human' ? 'person' : undefined);
+      for (const a of targets) this.wake(a.id, ev.from, ev.text, hops, undefined, ev.fromKind === 'human');
     }
     this.feed.push(ev);
     if (this.feed.length > FEED_KEEP) this.feed.splice(0, this.feed.length - FEED_KEEP);
@@ -207,7 +200,7 @@ export class Room {
       delete this.files[path];
       return this.all({ t: 'file', path, deleted: true, by: p.name, color: p.color }, p);
     }
-    let buf = Buffer.from(m.b64 ?? '', 'base64');
+    let buf: Buffer = Buffer.from(m.b64 ?? '', 'base64');
     if (buf.length > MAX_FILE || (!cur && Object.keys(this.files).length >= MAX_FILES)) return;
     let merged = false;
     if (cur && m.base !== cur.hash && cur.hash !== sha256(buf)) {

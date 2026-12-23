@@ -1,8 +1,8 @@
 // Overprint room UI. Talks only to this computer's Overprint (same origin).
-import { $, el, icon, api, attempt, ask, busy, choice, copy, cursor, dialog, keyed, rich, safeInk, store, badge, themeSwitch, toast, CLI } from './ui.js';
+import { $, el, icon, api, attempt, ask, busy, choice, copy, cursor, dialog, keyed, rich, safeInk, store, badge, themeSwitch, toast } from './ui.js';
 import { tasksView, filesView, fileChanged, typeFile, typeEnd, typeStopped, followTool, toolPath, pick, watch, watching, resetWork } from './work.js';
-import { addAgent, agentSettings, connections, roomSettings, setupState, setupMessage, loadClis, readyClis } from './setup.js';
-
+import { addAgent, agentSettings, connections, kindLabel, roomSettings, setupState, loadClis, readyClis } from './setup.js';
+import { jobList, setJobs, working } from './jobs.js';
 import { addStarters, openWizard, wizardDone } from './wizard.js';
 
 let S = null;
@@ -41,7 +41,7 @@ $('f-join').onsubmit = e => enter(e, 'join');
 $('h-rejoin').onclick = e => busy(e.currentTarget, 'Opening…', () => attempt(api('rejoin')));
 $('h-setup').onclick = () => connections();
 let fresh = false; // a room was just entered from the form
-const wizard = () => { $('entry-in').hidden = true; openWizard(() => S); };
+const wizard = () => { $('entry-in').hidden = true; openWizard(S.me.name); };
 $('h-wizard').onclick = wizard;
 document.addEventListener('wizard', () => { $('entry-in').hidden = false; ready(); $('t-create').focus(); });
 async function ready() {
@@ -59,7 +59,7 @@ function home() {
   if (S.last) { $('h-last-name').textContent = S.last.name || 'Your last room'; $('h-last-folder').textContent = S.last.folder; }
   folderButtons();
   if (first) ready();
-  if (first && !wizardDone() && !S.last && !S.providers.length) wizard();
+  if (first && !wizardDone() && (working() || (!S.last && !S.providers.length))) wizard();
 }
 // The app opens invite links as #join=<link>.
 async function invited() {
@@ -78,15 +78,40 @@ addEventListener('hashchange', invited);
 $('r-more').append(icon('gear')); $('r-invite').append(icon('link'), 'Copy invite link');
 $('r-setup').append(icon('plug'), 'Agents and models'); $('r-leave').append(icon('leave'), 'Leave room');
 $('r-more').onclick = () => roomSettings(leave);
+// Friends reach this computer over Tailscale, from anywhere. When it is missing here, inviting someone sets it up.
+const tailscale = j => j.id === 'tailscale', link = (href, textContent) => el('a', { href, target: '_blank', rel: 'noopener noreferrer', textContent });
 $('r-invite').onclick = async () => {
-  if (!await copy(S.room.invite)) return;
-  let tail = false; try { const [a, b] = new URL(S.room.invite).hostname.split('.').map(Number); tail = a === 100 && b >= 64 && b < 128; } catch {}
-  const site = el('a', { href: 'https://tailscale.com/download', target: '_blank', rel: 'noopener noreferrer', textContent: 'Tailscale' });
-  dialog('Invite link copied', d => [el('p', { textContent: 'Send it to your friend. They open Overprint, click Join a room and paste it.' }),
-    tail ? el('p', {}, 'Your friend needs ', site, ' (free). Invite them to your Tailscale network, or share this computer with them there.') : el('p', {}, 'It works for friends on your Wi-Fi. To work from different places, everyone installs ', site, ' (free). Then start Overprint again and copy a new link.'),
-    el('p', { className: 'help', textContent: 'Anyone who has this link can change the files and talk to your agents.' }),
-    el('div', { className: 'd-row' }, el('button', { type: 'button', className: 'primary', textContent: 'Done', onclick: () => d.close() }))], 'narrow');
+  const r = await busy($('r-invite'), 'One moment…', () => attempt(api('invite')));
+  if (r?.reach === 'wifi') connectFirst(r.link); else if (r && await copy(r.link)) invite(r);
 };
+function connectFirst(wifi) {
+  let asking = false;
+  dialog('Connect this computer', d => {
+    const only = el('button', { type: 'button', className: 'link', textContent: 'Copy a link that only works on this Wi-Fi', onclick: async () => { d.close(); if (await copy(wifi)) invite({ link: wifi, reach: 'wifi' }); } });
+    const draw = async () => {
+      only.hidden = working(tailscale);
+      if (asking || working(tailscale)) return;
+      asking = true;
+      const r = await api('invite', { check: true }).catch(() => null);
+      if (r && r.reach !== 'wifi' && d.isConnected) { d.close(); invite(r, false); }
+      asking = false;
+    };
+    document.addEventListener('jobs', draw);
+    d.addEventListener('close', () => document.removeEventListener('jobs', draw));
+    only.hidden = working(tailscale);
+    return [el('p', { textContent: 'Friends reach your room through Tailscale, a free private network. Overprint sets it up now. Log in when it asks you to.' }), jobList(tailscale), only];
+  });
+}
+function invite(r, copied = true) {
+  dialog(copied ? 'Invite link copied' : 'You are connected', d => [
+    el('p', { textContent: `${copied ? 'Send it' : 'Send the invite link'} to your friend. They open Overprint, click Join a room and paste it. Overprint sets up the rest on their computer.` }),
+    r.reach === 'wifi' ? el('p', { textContent: 'This link only works for friends on the same Wi-Fi as you.' })
+      : r.reach === 'tailscale' && (S.room.hosted ? el('p', {}, el('b', { textContent: 'First time with this friend? ' }), 'Let them reach this computer: open ', link('https://console.tailscale.com/admin/machines', 'your Tailscale machines'), ', find this computer, choose Share, and send them that link too.')
+        : el('p', { textContent: 'The host also has to share their computer with this friend in Tailscale.' })),
+    el('p', { className: 'help', textContent: 'Anyone who has the invite link can change the files and talk to your agents.' }),
+    el('div', { className: 'd-row' }, copied ? el('button', { type: 'button', className: 'primary', textContent: 'Done', onclick: () => d.close() })
+      : el('button', { type: 'button', className: 'primary', textContent: 'Copy invite link', onclick: async () => { d.close(); await copy(r.link, 'Copied.'); } }))], 'narrow');
+}
 $('r-setup').onclick = () => connections();
 $('r-leave').onclick = () => leave();
 async function leave(title = 'Leave this room?') {
@@ -97,7 +122,7 @@ async function leave(title = 'Leave this room?') {
 }
 function agentRow(a) {
   const working = a.status === 'working', watchIt = () => watch(a.watched ? null : a.name);
-  const about = [a.cli === 'api' ? a.model : CLI[a.cli] ?? a.cli, a.cli !== 'api' && a.model].filter(Boolean).join(', ');
+  const about = [a.cli === 'api' ? a.model : kindLabel(a.cli), a.cli !== 'api' && a.model].filter(Boolean).join(', ');
   return el('li', { className: `agent-row${working ? ' working' : ''}${a.watched ? ' watched' : ''}` },
     el('button', { type: 'button', className: 'agent-main', title: a.status === 'stopped' ? `${a.name} is stopped. Write to it or give it a task to go on.` : a.watched ? `Stop watching ${a.name}` : `Watch what ${a.name} edits`, 'aria-pressed': String(a.watched), onclick: watchIt }, badge(a.name, a.color, true),
       el('span', {}, el('span', { className: 'nm' }, el('span', { className: 'n', textContent: a.name }), working && cursor(a.color)), el('span', { className: 'doing' }, a.lead && el('span', { className: 'lead', textContent: 'Lead' }), working ? a.doing || 'Thinking' : a.status === 'stopped' ? 'Stopped' : about))),
@@ -299,8 +324,11 @@ addEventListener('resize', () => { if (room.style.getPropertyValue('--work')) se
 function roomView() {
   $('home').hidden = true; room.hidden = false; document.title = `${S.room.name || 'Room'} - Overprint`;
   const b = $('banner'), R = S.room;
-  b.hidden = R.connected;
-  if (!R.connected) b.textContent = R.denied ? `Could not join: ${R.denied}. Ask your friend for a new link, or leave this room.` : R.hosted ? 'Opening the room…' : 'Looking for your friend’s computer. Your edits are safe here and sync when it is back.';
+  if (!b.firstChild) b.append(el('p'), jobList(tailscale));
+  b.hidden = R.connected; b.lastChild.hidden = R.hosted || !working(tailscale) && R.reachable;
+  b.firstChild.textContent = R.denied ? `Could not join: ${R.denied}. Ask your friend for a new link, or leave this room.` : R.hosted ? 'Opening the room…'
+    : !R.reachable ? 'This room is on Tailscale, a free private network. Overprint connects this computer to it. Log in when it asks you to.'
+    : `Looking for your friend’s computer. Your edits are safe here and sync when it is back.${R.tailscale ? ' Is this your first time together? Then your friend has to share their computer with you in Tailscale.' : ''}`;
   railView(); tasksView(S); filesView(S); composer(); welcome();
 }
 
@@ -309,10 +337,10 @@ function connect() {
   const ws = new WebSocket(`ws://${location.host}/ws`);
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
-    if (m.t === 'setup') return setupMessage(m);
+    if (m.t === 'setup') return setJobs(m.jobs);
     if (m.t === 'state') {
       const was = S, key = s => s?.room && `${s.room.id}|${s.room.folder}`; // not the invite: its address can change
-      S = m; S.providers ??= []; S.board ??= { lead: null, tasks: [] }; setupState(S);
+      S = m; S.providers ??= []; S.board ??= { lead: null, tasks: [] }; setupState(S); setJobs(S.setup);
       if (!S.room) { if (was?.room) for (const d of document.querySelectorAll('dialog')) d.close(); home(); return invited(); }
       const moved = key(was) !== key(S);
       if (moved) { live.clear(); filesView(S); resetWork(); }

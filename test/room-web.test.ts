@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 
 const read = (f: string) => readFileSync(new URL(`../src/room/web/${f}`, import.meta.url), 'utf8');
-const JS = ['app.js', 'ui.js', 'work.js', 'setup.js', 'wizard.js', 'theme.js'], html = read('index.html');
+const JS = ['app.js', 'ui.js', 'work.js', 'setup.js', 'jobs.js', 'wizard.js', 'theme.js'], html = read('index.html');
 
 for (const f of JS) test(`${f}: parses, uses ids that exist, and has no HTML sinks`, () => {
   const js = read(f);

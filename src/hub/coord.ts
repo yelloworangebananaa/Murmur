@@ -251,7 +251,7 @@ export function coord(h: Hub) {
     emit(ws, 'message.created', out, out.sessionId);
     // Push to the recipient lanes: the node turns it into their next turn (queued if busy) and
     // acks with message.delivered, so the digest does not repeat it.
-    const targets = kind === 'lane' ? [lane(toId)] : kind === 'session' ? live(toId, from.laneId ?? '') : [];
+    const targets = kind === 'lane' ? [lane(toId)] : kind === 'session' ? live(toId!, from.laneId ?? '') : [];
     const label = `${out.fromName}${from.laneId ? ` (lane ${from.laneId}; reply with send_message to "lane:${from.laneId}")` : ''}`;
     for (const T of targets) {
       if (T.status === 'stopped' || T.id === from.laneId) continue;
