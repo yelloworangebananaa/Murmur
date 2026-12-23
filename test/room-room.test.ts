@@ -23,10 +23,10 @@ const wakes = (out: Out[]) => out.filter(o => o.m.t === 'wake').map(o => [o.to!.
 const notes = (out: Out[]) => out.flatMap(o => o.m.t === 'feed' && o.m.ev.kind === 'note' ? [o.m.ev.text] : []);
 const file = (path: string, s: string, base?: string) => ({ t: 'file' as const, path, b64: Buffer.from(s).toString('base64'), base });
 
-test('room: joining sends welcome, snapshot, synced, history to the joiner; presence and a note to all', () => {
+test('room: joining sends welcome, snapshot, board, synced, history to the joiner; presence and a note to all', () => {
   const room = new Room({ id: 'r', name: 'demo', key: 'k', files: { 'a.txt': { b64: 'eA==', hash: 'h', by: 'x', at: 0 } } });
   const [p, out] = room.join({ peerId: 'p', name: 'sam', folder: '/f', os: 'linux' });
-  assert.deepEqual(out.filter(o => o.to === p).map(o => o.m.t), ['welcome', 'file', 'synced', 'history']);
+  assert.deepEqual(out.filter(o => o.to === p).map(o => o.m.t), ['welcome', 'file', 'board', 'synced', 'history']);
   assert.deepEqual(out.filter(o => !o.to).map(o => o.m.t), ['presence', 'feed']);
   assert.deepEqual(notes(out), ['sam joined']);
   // A stale member (replaced by a reconnect of the same computer) leaving changes nothing.
@@ -101,4 +101,103 @@ test('okHops: whole numbers 0-1000 or null (unlimited); anything else is invalid
   const { okHops } = await import('../src/room/wire.ts');
   assert.equal(okHops(0), 0); assert.equal(okHops(1000), 1000); assert.equal(okHops(null), null);
   for (const bad of [-1, 1001, 2.5, '4', undefined, NaN, Infinity]) assert.equal(okHops(bad), undefined, String(bad));
+});
+
+// ---------------- the board in the room ----------------
+const op = (op: any, agentId?: string) => ({ t: 'board' as const, rid: 'r1', agentId, op });
+const status = (room: Room, p: Member, status: string, seen?: number) => room.receive(p, { t: 'agents', list: p.agents.map(a => ({ ...a, status, seen })) });
+const reply = (out: Out[]) => out.map(o => o.m).find(m => m.t === 'reply') as any;
+const woken = (out: Out[]) => out.flatMap(o => o.m.t === 'wake' ? [{ to: o.to!.id, seq: o.m.seq!, as: o.m.as, text: o.m.text }] : []);
+
+test('room: a peer acts on the board only for its own agents, and cannot claim someone else\'s agent id', () => {
+  const { room, A, B } = setup();
+  status(room, A, 'working'); status(room, B, 'working');
+  room.receive(A, op({ op: 'add', tasks: [{ title: 'one' }] }));
+  assert.deepEqual(reply(room.receive(B, op({ op: 'take', task: 1 }, 'a-ag'))), { t: 'reply', rid: 'r1', ok: false, error: 'that is not one of your agents' });
+  const fake = room.receive(B, { t: 'agents', list: [...B.agents, { id: 'a-ag', name: 'Ann', cli: 'claude', status: 'working' }, { id: 'a', name: 'boss', cli: 'claude', status: 'idle' }] });
+  assert.equal((fake.find(o => o.m.t === 'presence')!.m as any).agents.length, 3);
+  assert.equal(reply(room.receive(B, op({ op: 'take', task: 1 }, 'a-ag'))).ok, false);
+  assert.throws(() => room.board.setLead('a', []), /agent/);
+});
+
+test('room: two agents take one task at the same moment; exactly one gets it', () => {
+  const { room, A, B, C } = setup();
+  for (const p of [A, B, C]) status(room, p, 'working');
+  room.receive(C, op({ op: 'add', tasks: [{ title: 'one' }] }));
+  const got = [room.receive(B, op({ op: 'take', task: 1 }, 'b-ag')), room.receive(A, op({ op: 'take', task: 1 }, 'a-ag'))].map(reply);
+  assert.deepEqual(got.map(r => r.ok), [true, false]);
+  assert.match(got[1].error, /belongs to Bob/);
+  assert.equal(got[0].tasks[0].owner.name, 'Bob');
+});
+
+test('room: an "idle" sent before the wake arrived does not count as a finished turn', () => {
+  const { room, A } = setup();
+  const [w] = woken(room.receive(A, op({ op: 'add', tasks: [{ title: 'one', to: 'Ann' }] })));
+  assert.equal(w.to, 'a');
+  assert.deepEqual(woken(status(room, A, 'idle')), []); // crossed on the wire: has not seen the wake
+  assert.deepEqual(woken(status(room, A, 'working', w.seq)), []);
+  const [nudge] = woken(status(room, A, 'idle', w.seq)); // now the turn really ended
+  assert.match(nudge.text, /turn ended/);
+  status(room, A, 'idle', w.seq);
+  assert.equal(room.board.tasks[0].status, 'doing');
+  status(room, A, 'idle', nudge.seq);
+  assert.ok(room.board.tasks[0].needsPerson);
+});
+
+test('room: a peer leaving mid-task frees it for the others', () => {
+  const { room, A, B } = setup();
+  status(room, B, 'working');
+  room.receive(A, op({ op: 'add', tasks: [{ title: 'one', to: 'Ann' }] }));
+  status(room, B, 'idle');
+  const out = room.leave(A);
+  assert.deepEqual([room.board.tasks[0].owner?.name, woken(out).map(w => w.to)], ['Bob', ['b']]);
+  const at = (t: string) => out.findIndex(o => o.m.t === t);
+  assert.ok(at('board') < at('wake')); // the agent finds its task on the board
+});
+
+test('room: a job is posted as chat and wakes only the lead', () => {
+  const { room, A, B } = setup();
+  let out = room.receive(B, { t: 'job', text: 'build a game, @all' });
+  assert.deepEqual(woken(out).map(w => [w.to, w.as, w.text]), [['a', 'job', 'build a game, @all']]);
+  assert.equal(room.feed.at(-1)!.kind, 'chat');
+  room.receive(A, { t: 'lead', agentId: 'c-ag' });
+  out = room.receive(B, { t: 'job', text: 'again' });
+  assert.deepEqual(woken(out).map(w => w.to), ['c']);
+  room.receive(A, { t: 'lead', agentId: 'gone' });
+  assert.equal(room.board.lead, 'c-ag');
+  const empty = new Room({ id: 'r', name: 'x', key: 'k' }), [p] = empty.join({ peerId: 'p', name: 'sam', folder: '', os: '' });
+  assert.match(notes(empty.receive(p, { t: 'job', text: 'go' }))[0], /No agent/);
+});
+
+test('room: board wakes do not use up the agent reply limit; the spam cap never loses a status', () => {
+  const { room, A, B } = setup();
+  room.setMaxHops(0);
+  const [w] = woken(room.receive(A, op({ op: 'add', tasks: [{ title: 'x', to: 'Bob' }] }, 'a-ag')));
+  assert.equal(w.to, 'b');
+  for (let i = 0; i < 130; i++) room.receive(B, { t: 'say', text: 'x' });
+  assert.match(reply(room.receive(B, op({ op: 'clear' }))).error, /too many/);
+  status(room, B, 'working', w.seq);
+  assert.equal(B.agents[0].status, 'working');
+});
+
+test('room: board and lead are saved with the room', () => {
+  const { room, A } = setup();
+  room.receive(A, { t: 'lead', agentId: 'b-ag' });
+  room.receive(A, op({ op: 'add', tasks: [{ title: 'one' }, { title: 'two', after: [-1] }] }));
+  const again = new Room(JSON.parse(JSON.stringify(room))), [p, out] = again.join({ peerId: 'a', name: 'a', folder: '', os: '' });
+  assert.deepEqual(again.board.tasks.map(t => [t.title, t.status, t.after]), [['one', 'todo', []], ['two', 'todo', [1]]]);
+  assert.equal((out.find(o => o.to === p && o.m.t === 'board')!.m as any).board.lead, 'b-ag');
+});
+
+test('hub: the invite page explains itself and hands the link to the app without sending the key anywhere', async () => {
+  const hub = await createRoomHub({ dataDir: mkdtempSync(join(tmpdir(), 'murmur-room-')), port: 0, host: '127.0.0.1' });
+  try {
+    const res = await fetch(`http://127.0.0.1:${hub.port}/r/abc`), html = await res.text();
+    assert.match(html, /Open in Murmur/);
+    assert.match(html, /'murmur:\/\/join#' \+ encodeURIComponent\(location\.href\)/);
+    assert.match(html, /https:\/\/github\.com\/yelloworangebananaa\/Murmur\/releases\/latest/);
+    assert.doesNotMatch(html, /npm|terminal/i);
+    assert.match(res.headers.get('content-security-policy')!, /default-src 'none'/);
+    assert.equal(res.headers.get('referrer-policy'), 'no-referrer');
+  } finally { await hub.close(); }
 });

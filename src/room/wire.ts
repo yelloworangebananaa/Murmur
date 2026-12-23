@@ -11,6 +11,7 @@
 import { hkdfSync, createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { sanitize, isId } from '../shared.ts';
+import { boardOp, cleanTasks, type BoardOp, type BoardView, type Task } from './board.ts';
 
 export const MAX_FRAME = 8 << 20; // a 2 MB file is ~2.7 MB as base64 plus envelope
 export const HELLO_MS = 10_000;
@@ -44,14 +45,20 @@ export function session(roomKey: string, serverNonce: string, clientNonce: strin
 // ---------------- message catalog ----------------
 export type Ev = { id: string; at: number; kind: 'chat' | 'agent' | 'tool' | 'note' | 'error'; from: string; fromKind: 'human' | 'agent' | 'system';
   color?: string; agentId?: string; to?: string[]; text: string; hops?: number };
-export type AgentInfo = { id: string; name: string; cli: string; model?: string; effort?: string; status: string; doing?: string; claims?: string[] };
+// status: idle | working | stopped (its owner pressed stop). seen: number of the last wake this agent received, so the hub
+// can tell "idle" from "idle, but a wake is on its way".
+export type AgentInfo = { id: string; name: string; cli: string; model?: string; effort?: string; status: string; doing?: string; claims?: string[]; seen?: number };
 export type Hello = { peerId: string; name: string; folder: string; os: string };
 
 // peer -> hub
 export type PeerMsg =
   | { t: 'file'; path: string; deleted?: boolean; b64?: string; hash?: string; base?: string; agent?: string }
   | { t: 'agents'; list: AgentInfo[] }
-  | { t: 'say' | 'feed'; text: string; agentId?: string; kind?: string; hops?: number };
+  | { t: 'say' | 'feed'; text: string; agentId?: string; kind?: string; hops?: number }
+  | { t: 'board'; rid: string; agentId?: string; op: BoardOp } // agentId must belong to the sender; none = the person
+  | { t: 'job'; text: string } // a person gives the whole team a task
+  | { t: 'lead'; agentId: string | null };
+export type Reply = { t: 'reply'; rid: string; ok: boolean; error?: string; tasks?: Task[] };
 // hub -> peer (challenge/denied travel in clear, see above)
 export type HubMsg =
   | { t: 'welcome'; room: { id: string; name: string }; color: string }
@@ -60,14 +67,20 @@ export type HubMsg =
   | { t: 'history'; feed: Ev[] }
   | { t: 'feed'; ev: Ev }
   | { t: 'presence'; peers: any[]; agents: any[]; maxHops?: number | null }
-  | { t: 'wake'; agentId: string; from: string; text: string; hops: number };
+  | { t: 'wake'; agentId: string; from: string; text: string; hops: number; seq?: number; as?: WakeAs }
+  | { t: 'board'; board: BoardView }
+  | Reply;
+// What a wake is for, when the board cannot tell: split a job into tasks, or sum up a finished one.
+export type WakeAs = 'job' | 'summary';
 // peer -> its local UI (web/app.js)
 export type UiMsg =
   | { t: 'state'; [k: string]: unknown }
   | { t: 'feed'; ev: Ev }
   | { t: 'presence'; peers: any[]; agents: any[]; maxHops?: number | null }
   | { t: 'files'; paths: string[] }
-  | { t: 'file'; path: string; by?: string; color?: string; deleted?: boolean };
+  | { t: 'file'; path: string; by?: string; color?: string; deleted?: boolean }
+  | { t: 'board'; board: BoardView }
+  | { t: 'setup'; cli: string; line?: string; done?: boolean; ok?: boolean; error?: string };
 
 // Agent names are @mention targets: letters, numbers, - and _ only.
 export const agentName = (s: unknown) => sanitize(s, 32).replace(/[^A-Za-z0-9_-]/g, '');
@@ -85,9 +98,16 @@ export function peerMsg(m: any): PeerMsg | null {
     base: typeof m.base === 'string' ? m.base : undefined, agent: typeof m.agent === 'string' ? m.agent : undefined };
   if (m.t === 'agents') return !Array.isArray(m.list) ? null : { t: 'agents', list: m.list.slice(0, 20).filter((a: any) => isId(a?.id)).map((a: any) => ({
     id: a.id, name: agentName(a.name) || 'agent', cli: sanitize(a.cli, 20), model: sanitize(a.model, 80) || undefined, effort: sanitize(a.effort, 12) || undefined,
-    status: sanitize(a.status, 20), doing: sanitize(a.doing, 200), claims: (Array.isArray(a.claims) ? a.claims : []).slice(0, 30).map((c: unknown) => sanitize(c, 200)) })) };
+    status: sanitize(a.status, 20), doing: sanitize(a.doing, 200), claims: (Array.isArray(a.claims) ? a.claims : []).slice(0, 30).map((c: unknown) => sanitize(c, 200)),
+    ...(Number.isSafeInteger(a.seen) ? { seen: a.seen } : {}) })) };
   if (m.t === 'say' || m.t === 'feed') return { t: m.t, text: String(m.text ?? ''), agentId: m.agentId ? String(m.agentId) : undefined,
     kind: typeof m.kind === 'string' ? m.kind : undefined, hops: Number(m.hops) || 0 };
+  if (m.t === 'board') {
+    if (!isId(m.rid) || (m.agentId !== undefined && !isId(m.agentId))) return null;
+    try { return { t: 'board', rid: m.rid, agentId: m.agentId, op: boardOp(m.op) }; } catch { return null; } // peers check it first, with the reason
+  }
+  if (m.t === 'job') { const text = sanitize(m.text, 8000).trim(); return text ? { t: 'job', text } : null; }
+  if (m.t === 'lead') return m.agentId === null || isId(m.agentId) ? { t: 'lead', agentId: m.agentId } : null;
   return null;
 }
 // Agent reply limit: a whole number 0..1000, or null for unlimited. undefined = invalid.
@@ -102,7 +122,10 @@ export function hubMsg(m: any): HubMsg | null {
     case 'history': return Array.isArray(m.feed) ? m : null;
     case 'feed': return obj(m.ev) ? m : null;
     case 'presence': return Array.isArray(m.peers) && Array.isArray(m.agents) ? { ...m, maxHops: okHops(m.maxHops) } : null;
-    case 'wake': return { t: 'wake', agentId: String(m.agentId), from: sanitize(m.from, 40), text: sanitize(m.text, 8000), hops: Number(m.hops) || 0 };
+    case 'wake': return { t: 'wake', agentId: String(m.agentId), from: sanitize(m.from, 40), text: sanitize(m.text, 8000), hops: Number(m.hops) || 0,
+      ...(Number.isSafeInteger(m.seq) ? { seq: m.seq } : {}), ...(m.as === 'job' || m.as === 'summary' ? { as: m.as } : {}) };
+    case 'board': return obj(m.board) ? { t: 'board', board: { lead: isId(m.board.lead) ? m.board.lead : null, tasks: cleanTasks(m.board.tasks) } } : null;
+    case 'reply': return !isId(m.rid) ? null : { t: 'reply', rid: m.rid, ok: m.ok === true, ...(m.error ? { error: sanitize(m.error, 500) } : {}), ...(Array.isArray(m.tasks) ? { tasks: cleanTasks(m.tasks) } : {}) };
   }
   return null;
 }
