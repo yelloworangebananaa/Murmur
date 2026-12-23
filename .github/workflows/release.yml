@@ -79,4 +79,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sed "s/VERSION/${GITHUB_REF_NAME#v}/g" desktop/release-notes.md > notes.md
-          gh release create "$GITHUB_REF_NAME" files/* --verify-tag --title "Murmur ${GITHUB_REF_NAME#v}" --notes-file notes.md
+          gh release create "$GITHUB_REF_NAME" files/* media/murmur-launch.mp4 --verify-tag --title "Murmur ${GITHUB_REF_NAME#v}" --notes-file notes.md

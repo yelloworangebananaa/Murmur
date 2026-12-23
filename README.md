@@ -4,7 +4,7 @@
 
 No terminal. No account. No GitHub needed. Free and open source.
 
-[![Watch the launch video](media/launch-preview.gif)](https://github.com/yelloworangebananaa/Murmur/releases/latest/download/murmur-launch.mp4)
+[![Watch the launch video](media/launch-preview.webp)](https://github.com/yelloworangebananaa/Murmur/releases/latest/download/murmur-launch.mp4)
 
 [Watch the launch video](https://github.com/yelloworangebananaa/Murmur/releases/latest/download/murmur-launch.mp4)
 
