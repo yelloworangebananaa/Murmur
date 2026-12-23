@@ -100,11 +100,11 @@ export function folderSync(disk: Disk, o: { send(m: Extract<PeerMsg, { t: 'file'
 // `known` belongs to one room: read in another room it would say that everything the new room lacks was deleted there.
 // `tell` gets a message for the person at this computer.
 export function fsDisk(folder: string, room: string, tell: (text: string) => void = () => {}) {
-  const root = resolve(folder);
-  mkdirSync(root, { recursive: true });
+  mkdirSync(resolve(folder), { recursive: true });
+  const root = realpathSync(resolve(folder)); // agents name files by their real path
   // Overprint was called Murmur until 1.0; its notes about this folder keep their value.
   if (existsSync(join(root, '.murmur')) && !existsSync(join(root, '.overprint'))) try { renameSync(join(root, '.murmur'), join(root, '.overprint')); } catch {}
-  const rootReal = realpathSync(root), knownFile = join(root, '.overprint', 'known.json');
+  const knownFile = join(root, '.overprint', 'known.json');
   let known = new Map<string, string>(), knownT: NodeJS.Timeout | undefined, flushT: NodeJS.Timeout | undefined, watcher: ReturnType<typeof watch> | null = null;
   try { const k = JSON.parse(readFileSync(knownFile, 'utf8')); if (k.room === room) known = new Map(Object.entries(k.files)); } catch {}
   const writeKnown = () => { clearTimeout(knownT); knownT = undefined; try { mkdirSync(dirname(knownFile), { recursive: true }); writeFileSync(knownFile, JSON.stringify({ room, files: Object.fromEntries(known) })); } catch {} };
@@ -148,7 +148,7 @@ export function fsDisk(folder: string, room: string, tell: (text: string) => voi
   // the whole folder: a home folder kept in git with "ignore everything" says nothing about the projects in it.
   let outer: Promise<boolean> | undefined;
   const inOuter = () => outer ??= (async () => {
-    let d = dirname(rootReal);
+    let d = dirname(root);
     while (!existsSync(join(d, '.git'))) { if (d === dirname(d)) return false; d = dirname(d); }
     const { ok } = await ask('', ['.']);
     return !ok || ok.length > 0;
@@ -193,13 +193,13 @@ export function fsDisk(folder: string, room: string, tell: (text: string) => voi
     let d = dirname(abs);
     while (!existsSync(d)) d = dirname(d);
     const r = realpathSync(d);
-    return (r === rootReal || r.startsWith(rootReal + sep)) && !(existsSync(abs) && lstatSync(abs).isSymbolicLink());
+    return (r === root || r.startsWith(root + sep)) && !(existsSync(abs) && lstatSync(abs).isSymbolicLink());
   }
   return {
     root,
     // Regular files under the folder only: a symlinked parent folder must not leak files from elsewhere on disk.
     read(p: string) {
-      try { const a = join(root, p), st = lstatSync(a); return st.isFile() && st.size <= MAX_FILE && realpathSync(a).startsWith(rootReal + sep) ? readFileSync(a) : null; } catch { return null; }
+      try { const a = join(root, p), st = lstatSync(a); return st.isFile() && st.size <= MAX_FILE && realpathSync(a).startsWith(root + sep) ? readFileSync(a) : null; } catch { return null; }
     },
     has(p: string) { try { return lstatSync(join(root, p)).isFile(); } catch (e: any) { return e.code !== 'ENOENT' && e.code !== 'ENOTDIR'; } }, // no access is not the same as deleted
     // False when the file cannot be written here (e.g. a name Windows forbids); the room copy is kept and we retry on the next change.

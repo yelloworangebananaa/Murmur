@@ -3,11 +3,12 @@ import { cpSync, existsSync, renameSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { readInvite } from '../src/room/invite.ts';
 
-// overprint://join#<encoded invite> -> a clean http(s) invite, or null. Any website can open an overprint:// link.
+// overprint://join#<encoded invite> -> a clean http(s) invite, or null. Any website can open an overprint:// link,
+// so unlike a pasted one it must be exact.
 export function inviteFrom(link: unknown): string | null {
   const m = typeof link === 'string' && link.length <= 4096 && /^overprint:\/\/join\/?#(.+)$/i.exec(link); // some systems normalize "join#" to "join/#"
   if (!m) return null;
-  try { return readInvite(decodeURIComponent(m[1]))?.link ?? null; } catch { return null; }
+  try { const text = decodeURIComponent(m[1]); return readInvite(text)?.link === text ? text : null; } catch { return null; }
 }
 export const inviteFromArgs = (argv: string[]) => argv.map(inviteFrom).find(Boolean) ?? null;
 

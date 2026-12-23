@@ -8,9 +8,10 @@ const active = j => j.state === 'waiting' || j.state === 'busy';
 export const allJobs = () => jobs;
 export const working = (pick = () => true) => jobs.some(j => pick(j) && active(j));
 
-export function setJobs(next) {
+export function setJobs(next = []) {
+  if (JSON.stringify(next) === JSON.stringify(jobs)) return; // every state message carries the list; only news counts
   const was = working();
-  jobs = next ?? [];
+  jobs = next;
   for (const l of lists) l.isConnected || !l.shown ? l.draw() : lists.delete(l);
   document.dispatchEvent(new CustomEvent('jobs'));
   if (!was || working()) return;

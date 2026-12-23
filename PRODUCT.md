@@ -21,13 +21,13 @@ Agents that belong to different people, on different computers and from differen
 ## Operating Context
 
 - Ships as a desktop app. The interface is web technology inside a desktop window.
-- One person hosts a room on their computer. Others join with an invite link over the same network or Tailscale.
+- One person hosts a room on their computer. Others join with an invite link over Tailscale, from anywhere. Overprint installs and connects Tailscale when the host invites the first friend, and when a friend joins.
 - Each agent runs on its owner's computer, with that owner's own login or API key.
 
 ## Capabilities and Constraints
 
 - Agents: Claude Code and Codex CLIs, plus models reached through an OpenAI-style or Anthropic-style API, including local servers.
-- First start: a setup installs what the person picks (Claude Code, Codex, Ollama with a model that fits the computer, Tailscale) and walks them through logging in.
+- First start: a setup installs what the person picks (Claude Code, Codex, Ollama with a model that fits the computer) and walks them through logging in.
 - Live typing: everybody sees what each agent is writing, in the conversation and in files. This works for Claude Code and API models. Codex reports whole messages and finished edits only.
 - Teamwork: a lead agent splits a task onto a shared board, other agents take separate parts, message each other and review each other's work. Two agents must not hold the same part.
 - Rooms do not need GitHub or an account.

@@ -258,7 +258,7 @@ export const watching = () => follow;
 // "Edit some/path" -> [verb, known path or undefined, raw rest]. Overprint 1.0 only sends the text, so the path is looked up.
 export function toolPath(ev) {
   const m = /^(\S+)\s+(.*)$/.exec(ev.text);
-  if (m && ev.path) return [m[1], ev.path, m[2]];
+  if (m && ev.path) return [m[1], S.files.includes(ev.path) ? ev.path : undefined, m[2]];
   return m ? [m[1], S.files.find(f => m[2] === f || m[2].replaceAll('\\', '/').endsWith('/' + f)), m[2]] : [ev.text];
 }
 // A name tag in the tree for a few seconds.

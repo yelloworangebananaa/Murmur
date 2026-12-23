@@ -68,6 +68,18 @@ test('setup: a failure says what to do, holds back only what needs it, and a ret
   assert.deepEqual(states(), ['claude:install done', 'claude:login done', 'tailscale failed']);
 });
 
+test('setup: a program installed by hand after its step failed can be logged in to; one still logged in skips the login', async () => {
+  const claude: any = cli('claude'), { s, runs, states } = setup(none(), [claude]);
+  await s.want(['claude', 'tailscale']); await tick();
+  await runs[0].end({ ok: false, error: 'no' });
+  claude.installed = true;
+  await s.want(['claude']);
+  assert.deepEqual(states(), ['tailscale busy', 'claude:login waiting']);
+  claude.ready = true;
+  await runs[1].end({ ok: true });
+  assert.deepEqual([states(), runs.length], [['tailscale done', 'claude:login done'], 2]);
+});
+
 test('setup: a model that is already here is still made available to agents', async () => {
   const n = none(); n.ollama.running = n.model.ready = true;
   const { s, done } = setup(n);
@@ -87,6 +99,7 @@ test('every agent kind is complete, and only kinds with tools count as having th
 test('an invite survives the round trip; anything else is refused', () => {
   const link = inviteLink('100.64.1.2', 7341, 'abc', 'k-_1');
   assert.deepEqual(readInvite(` ${link}\n`), { hubUrl: 'http://100.64.1.2:7341', roomId: 'abc', key: 'k-_1', link });
+  assert.equal(readInvite(link.replace('#', '?fbclid=1#'))!.link, link);
   for (const bad of ['', null, 'hello', link.replace('#', '?'), link.replace('http', 'file'), link.replace('100', 'a:b@100'), `${link}&x=1`, link.replace('/r/', '/x/r/')]) assert.equal(readInvite(bad), null, String(bad));
 });
 

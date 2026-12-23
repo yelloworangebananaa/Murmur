@@ -86,6 +86,17 @@ test('crew: a new job stops a busy lead; it splits the job in a turn of its own,
   assert.deepEqual([s.turns.length, s.status().at(-1)![0]], [3, 'idle']);
 });
 
+test('crew: a new job is still split when the task it interrupted is taken away meanwhile', async () => {
+  const s = boardSetup();
+  s.board.tasks = [T(1, { status: 'doing', owner: ann })];
+  s.crew.wake('a1', { from: 'overprint', text: 'work on #1', hops: 0 });
+  s.crew.wake('a1', { from: 'gio', text: 'forget that, build a shop', hops: 0, as: 'job', now: true });
+  await tick();
+  s.board.tasks = [];
+  s.crew.board({ lead: null, tasks: [] });
+  assert.equal(s.turns[1].stopped, false);
+});
+
 test('crew: a mention while a finished turn waits for the board does not run that turn again', async () => {
   const s = boardSetup('gemini'); let land!: (r: any) => void;
   s.wait(new Promise(r => { land = r; }));

@@ -14,14 +14,14 @@ export const bestAddress = (all = addresses()) => all.find(isTailscale) ?? all[0
 // The key rides in the #fragment, which browsers never send to a server, so opening the link cannot leak it.
 export const inviteLink = (host: string, port: number, roomId: string, key: string) => `http://${host}:${port}/r/${roomId}#key=${key}`;
 
-// Reads a link from anywhere: pasted by a person, or opened from any website. Only the exact shape gets through, and the
-// link that comes back is rebuilt from its checked parts.
+// Reads a link from anywhere: pasted by a person, or opened from any website. The link that comes back is rebuilt from its
+// checked parts, so nothing a messenger or a website added to it gets through.
 export function readInvite(link: unknown): Invite | null {
   if (typeof link !== 'string' || link.length > 4096) return null;
   let u: URL;
   try { u = new URL(link.trim()); } catch { return null; }
   const roomId = /^\/r\/([^/]+)$/.exec(u.pathname)?.[1], key = /^#key=([A-Za-z0-9_-]{1,200})$/.exec(u.hash)?.[1];
-  if (!/^https?:$/.test(u.protocol) || u.username || u.password || u.search || !isId(roomId) || !key) return null;
+  if (!/^https?:$/.test(u.protocol) || u.username || u.password || !isId(roomId) || !key) return null;
   return { hubUrl: u.origin, roomId, key, link: `${u.origin}/r/${roomId}#key=${key}` };
 }
 // Does joining this room need Tailscale on this computer?

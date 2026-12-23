@@ -321,15 +321,18 @@ split.onkeydown = e => { const d = { ArrowLeft: 24, ArrowRight: -24 }[e.key]; if
 if (Number(store.get('work'))) setWork(Number(store.get('work')));
 addEventListener('resize', () => { if (room.style.getPropertyValue('--work')) setWork(parseInt(room.style.getPropertyValue('--work'))); });
 
-function roomView() {
-  $('home').hidden = true; room.hidden = false; document.title = `${S.room.name || 'Room'} - Overprint`;
+function banner() {
   const b = $('banner'), R = S.room;
   if (!b.firstChild) b.append(el('p'), jobList(tailscale));
   b.hidden = R.connected; b.lastChild.hidden = R.hosted || !working(tailscale) && R.reachable;
   b.firstChild.textContent = R.denied ? `Could not join: ${R.denied}. Ask your friend for a new link, or leave this room.` : R.hosted ? 'Opening the room…'
     : !R.reachable ? 'This room is on Tailscale, a free private network. Overprint connects this computer to it. Log in when it asks you to.'
     : `Looking for your friend’s computer. Your edits are safe here and sync when it is back.${R.tailscale ? ' Is this your first time together? Then your friend has to share their computer with you in Tailscale.' : ''}`;
-  railView(); tasksView(S); filesView(S); composer(); welcome();
+}
+document.addEventListener('jobs', () => S?.room && banner());
+function roomView() {
+  $('home').hidden = true; room.hidden = false; document.title = `${S.room.name || 'Room'} - Overprint`;
+  banner(); railView(); tasksView(S); filesView(S); composer(); welcome();
 }
 
 // ---------------- live connection to this computer's Overprint ----------------

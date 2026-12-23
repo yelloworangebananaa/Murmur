@@ -1,7 +1,7 @@
 // Room mode end to end: two computers in one process, live folder sync, merge, and agent cross-talk.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, unlinkSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, realpathSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { get } from 'node:http';
@@ -11,7 +11,7 @@ import { merge3, createRoomHub } from '../src/room/hub.ts';
 import { blockedPath } from '../src/room/paths.ts';
 import { session, newNonce, connect } from '../src/room/wire.ts';
 
-const tmp = () => mkdtempSync(join(tmpdir(), 'overprint-room-'));
+const tmp = () => realpathSync(mkdtempSync(join(tmpdir(), 'overprint-room-')));
 async function until(what: string, fn: () => unknown, ms = 8000) {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 50))) if (fn()) return;
   assert.fail(`timed out waiting for ${what}`);

@@ -1,7 +1,7 @@
 // Folder sync decisions against an in-memory disk, plus the real-folder adapter's refusals.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, mkdirSync, symlinkSync, readFileSync, existsSync, statSync, chmodSync, renameSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, symlinkSync, readFileSync, existsSync, statSync, chmodSync, realpathSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
@@ -256,5 +256,12 @@ test('an edit from a friend keeps the file executable', { skip: process.platform
   writeFileSync(join(dir, 'run.sh'), 'v1'); chmodSync(join(dir, 'run.sh'), 0o755);
   disk.write('run.sh', Buffer.from('v2'));
   assert.deepEqual([readFileSync(join(dir, 'run.sh'), 'utf8'), statSync(join(dir, 'run.sh')).mode & 0o777], ['v2', 0o755]);
+  disk.close();
+});
+
+test('a project folder reached through a link is known by its real path, which is how agents name its files', { skip: process.platform === 'win32' }, () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'overprint-link-'))); mkdirSync(join(dir, 'real')); symlinkSync(join(dir, 'real'), join(dir, 'link'));
+  const disk = fsDisk(join(dir, 'link'), 'r', () => {});
+  assert.equal(disk.root, join(dir, 'real'));
   disk.close();
 });

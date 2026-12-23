@@ -48,6 +48,7 @@ export function createSetup(o: { clis(): Promise<Clis>; needs(): Promise<NeedsPa
     let error: string | undefined;
     try {
       const clis = await o.clis();
+      if (what === 'login' && (await clis.cliStatus()).some(c => c.cli === cli && c.ready)) { j.state = 'done'; j.line = ''; current = null; return; } // still logged in from before
       const run = what ? clis.runSetup(cli, what as 'install' | 'login', onLine) : (await o.needs()).runNeed(cli, onLine);
       stop = run.stop;
       if (skipped) stop();
@@ -80,7 +81,8 @@ export function createSetup(o: { clis(): Promise<Clis>; needs(): Promise<NeedsPa
       if (want.includes('local') && needs?.model.ready) await o.done('model');
       const add = plan(want, clis, needs).filter(s => !jobs.some(j => j.id === s.id && active(j)));
       if (!jobs.some(active)) jobs = [];
-      jobs = [...jobs.filter(j => !add.some(s => s.id === j.id)), ...add.map(s => ({ ...s, state: 'waiting' as const, line: '' }))];
+      // A step that failed earlier but is not needed any more must not hold back the one after it.
+      jobs = [...jobs.filter(j => !add.some(s => s.id === j.id || (s.after === j.id && !active(j)))), ...add.map(s => ({ ...s, state: 'waiting' as const, line: '' }))];
       show(); void work();
       return view().filter(active);
     },

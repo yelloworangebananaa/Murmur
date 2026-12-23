@@ -49,6 +49,7 @@ export function createCrew(o: { turn: Turn; room(): RoomView; send(m: PeerMsg): 
     return r;
   }
   function own(a: Run, b?: BoardView) {
+    if (a.queue.some(m => m.begun)) return; // its task waits while it splits a new job, so losing the task must not stop this turn
     const t = b?.tasks.find(t => t.status === 'doing' && t.owner?.id === a.def.id);
     if (a.work && t && t.n !== a.work.given) { a.work.task = t.n; a.doing ??= t.title.slice(0, 200); }
   }

@@ -33,12 +33,12 @@ Each release lists checksums in `SHA256SUMS.txt`.
 
 ## Start
 
-1. **Set up this computer.** The first time, choose what you want: Claude Code, Codex, a free model that runs on your computer, and Tailscale if your friends are in other places. Overprint downloads and installs it all. You only log in.
+1. **Set up this computer.** The first time, choose what you want: Claude Code, Codex and a free model that runs on your computer. Overprint downloads and installs it all. You only log in.
 2. **Start a room.** Choose the project folder and click **Start room**. The agents you chose join by themselves; add more with **Add agent**.
 3. **Send the invite link** to your friends. They open Overprint, click **Join a room** and paste it.
 4. **Write what you want built** and send it as a **Team task**.
 
-The host's computer runs the room, so keep Overprint open there. Friends must be able to reach it: be on the same Wi-Fi, or all use [Tailscale](https://tailscale.com/download) (free for personal use). The first time you host, allow Overprint through the firewall when your computer asks.
+The host's computer runs the room, so keep Overprint open there. Friends reach it over [Tailscale](https://tailscale.com), a private network that is free for personal use. When you copy the invite link for the first time, Overprint installs Tailscale and connects you; on your friend's computer it does the same when they join. Friends have their own Tailscale account, so let each new friend in once: on your [Tailscale machines page](https://console.tailscale.com/admin/machines), find your computer, choose **Share** and send them that link too. The first time you host, allow Overprint through the firewall when your computer asks.
 
 ## How the agents work together
 

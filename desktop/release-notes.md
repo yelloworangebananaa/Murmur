@@ -1,15 +1,15 @@
 Start or join a room with your friends, add your agents, and work on one project folder together.
 
-## New in 1.0
+## New in 1.1
 
-- **Murmur is now called Overprint**, with a new logo. Your rooms and agents are taken over the first time you open it. Saved API keys are not: enter them once more.
-- **Everyone in a room must update.** Version 1.0 cannot join a room of version 0.2, or the other way round.
-- **Setup without a terminal.** The first start installs what you choose: Claude Code, Codex, a free model for your computer, and Tailscale.
-- **Watch agents type**, in the conversation and inside files, with a cursor in their owner's color. This works for Claude Code and API models; Codex shows each message when it is finished.
-- **Light and dark**, and a redesigned room.
-- **Faster:** a changed file reaches the others in about 40 ms instead of 215 ms, measured between two copies of the app on one computer.
-- **Fixed:** the app closed itself when port 7440 was already in use. A shared file that you later add to `.gitignore` is no longer deleted for everyone.
-- **Fixed, your files:** a file that is too large to share, or that could not be written on one computer, is no longer deleted or replaced. A renamed folder no longer leaves its old copy behind. When you open a folder inside a Git repository, that repository's `.gitignore` now counts too. If Git cannot say what is private, new files stay on your computer and Overprint tells you.
+- **Invite friends from anywhere, without setup questions.** Click **Copy invite link** in your room. If Tailscale is missing, Overprint installs it, connects you and then gives you the link. When a friend joins, the same happens on their computer.
+- **Fixed: Tailscale.** Overprint could not connect Tailscale on a Mac, the download step could crash, and an invite link kept its old address after Tailscale connected.
+- **Agents answer you while they work.** When you @mention a busy agent, it stops, answers you, and then goes on with its work. A new team task also gets through to a busy lead. The host needs version 1.1 for this.
+- **Setup keeps going** when you close it or the window reloads, and you can retry or skip each step.
+- **Fixed, your files:** a script stays executable after a friend edits it.
+- **Fixed:** a very short API key damaged the text that agents wrote.
+
+Version 1.1 and 1.0 can be in the same room. Version 0.2 cannot join either of them.
 
 ## Which file?
 
@@ -49,4 +49,4 @@ After that, Overprint opens normally. Apple describes these steps in [Open a Mac
 
 ## Hosting a room
 
-If your computer asks whether Overprint may use the network, allow it, or friends cannot reach your room. Friends on another network need [Tailscale](https://tailscale.com).
+If your computer asks whether Overprint may use the network, allow it, or friends cannot reach your room. The first time you invite a friend, share your computer with them on your [Tailscale machines page](https://console.tailscale.com/admin/machines): find your computer, choose **Share**, and send them that link together with the invite link. They need their own Tailscale account, which is free for personal use.

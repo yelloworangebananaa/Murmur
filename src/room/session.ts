@@ -26,6 +26,7 @@ export function openSession(o: { room: RoomConf; me: { id: string; name: string 
   const online = () => phase === 'syncing' || phase === 'on';
   const send = (m: PeerMsg) => { if (online()) ch?.send(m); };
   function tell(text: string) {
+    if (phase === 'closed') return;
     const ev: Ev = { id: newId(), at: Date.now(), kind: 'note', from: 'overprint', fromKind: 'system', text };
     notes.push(ev); feed.push(ev); o.emit({ t: 'feed', ev });
   }
