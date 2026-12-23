@@ -168,8 +168,8 @@ button.path:hover:not(:disabled) { background: none; text-decoration-thickness: 
 .split { position: relative; z-index: 2; cursor: col-resize; touch-action: none; } .split::after { content: ""; position: absolute; inset: 0 -4px; } .split:is(:hover, :focus-visible)::after { background: var(--edge); inset: 0 -1px; } .split:focus-visible { outline: none; } .split:focus-visible::after { background: var(--act); }
 .work { min-width: 0; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--rule); background: var(--stock); }
 .tabs { display: flex; gap: 20px; padding: 0 18px; border-bottom: 1px solid var(--rule); }
-.tabs button { min-height: 48px; padding: 0 2px; border: 0; border-radius: 0; background: none; color: var(--ink-2); font-size: 15px; box-shadow: inset 0 -3px transparent; }
-.tabs button:hover { background: none; color: var(--ink); } .tabs button[aria-selected=true] { color: var(--ink); box-shadow: inset 0 -3px var(--act); }
+.tabs button { min-height: 48px; padding: 0 2px; border: 0; border-block: 3px solid transparent; border-radius: 0; background: none; color: var(--ink-2); font-size: 15px; }
+.tabs button:hover:not(:disabled) { background: none; border-color: transparent; color: var(--ink); } .tabs button[aria-selected=true], .tabs button[aria-selected=true]:hover:not(:disabled) { color: var(--ink); border-bottom-color: var(--act); }
 .count { min-width: 20px; padding: 1px 6px; border-radius: 10px; background: var(--tint); font-size: 12px; font-variant-numeric: tabular-nums; }
 .tasks, .files { flex: 1; min-height: 0; overflow: auto; }
 .blank { padding: 28px 22px; color: var(--ink-2); max-width: 46ch; }
