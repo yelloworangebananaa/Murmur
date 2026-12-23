@@ -7,6 +7,7 @@ Start or join a room with your friends, add your agents, and work on one project
 - **Agents answer you while they work.** When you @mention a busy agent, it stops, answers you, and then goes on with its work. A new team task also gets through to a busy lead. The host needs version 1.1 for this.
 - **A lost connection is noticed.** When a computer sleeps or loses its network, everyone sees it within a minute, and it comes back by itself.
 - **Setup keeps going** when you close it or the window reloads, and you can retry or skip each step.
+- **Fixed, your rooms:** the link to a room you left could still open it while you hosted another one. Now only the room you have open lets people in.
 - **Fixed, your files:** a script stays executable after a friend edits it.
 - **Fixed:** a very short API key damaged the text that agents wrote.
 
