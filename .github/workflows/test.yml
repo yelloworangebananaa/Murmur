@@ -1,19 +1,40 @@
 name: test
-on: [push, pull_request]
+on:
+  push: { branches: ['**'] } # tags are tested by release.yml
+  pull_request:
+  workflow_call:
+permissions:
+  contents: read
 jobs:
   test:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
+        group: [1, 2, 3]
+        exclude: # the wait for a free macOS runner is longer than the tests; Windows has fewer files
+          - { os: macos-latest, group: 3 }
+          - { os: windows-latest, group: 3 }
+    name: ${{ matrix.os }} ${{ matrix.group }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults: { run: { shell: bash } }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
       - run: npm ci
-      # Room mode (npm start) is cross-platform; classic mode uses POSIX process groups, so it is tested on macOS/Linux only.
-      - run: node --test --test-concurrency=1 test/room.test.ts
-      - if: runner.os != 'Windows'
-        run: npm test
+      # Node splits the file list itself, so a new test file always lands in one of the groups.
+      - name: Tests
+        env:
+          SHARD: ${{ matrix.group }}/${{ matrix.os == 'ubuntu-latest' && 3 || 2 }}
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            # Classic mode uses POSIX process groups, so its tests (the ones that import it) run on macOS and Linux only.
+            files=$(grep -LE "\.\./src/(hub|node)/|src/(app|cli)\.ts" test/*.test.ts)
+          else
+            files=$(ls test/*.test.ts)
+          fi
+          echo "$files"
+          node --test --test-concurrency=1 --test-shard="$SHARD" $files

@@ -44,7 +44,7 @@ test('loopback API guards: token, Origin, Sec-Fetch, Host', async () => {
   assert.equal(await raw(port, { host: 'evil.example', 'x-murmur-token': token }), 403);
   assert.equal(await raw(port, { host: `localhost:${port}`, 'x-murmur-token': token }), 200);
   const h = await fetch(node.url + '/health', { headers: { 'x-murmur-token': token } }).then(r => r.json());
-  assert.deepEqual(h, { version: '0.1.0', hub: 'offline', lanes: 0 });
+  assert.deepEqual(h, { version: JSON.parse(readFileSync('package.json', 'utf8')).version, hub: 'offline', lanes: 0 });
 });
 
 test('single lane, no hub: WRITE lands in the worktree only', async () => {

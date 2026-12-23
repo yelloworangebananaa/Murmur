@@ -7,3 +7,5 @@ murmur-data/
 *.db-shm
 *.db-wal
 .DS_Store
+build/
+dist/

@@ -1,0 +1,47 @@
+# electron-builder: packs build/app (made by build.mjs) into installers in dist/.
+appId: io.github.yelloworangebananaa.murmur
+productName: Murmur
+copyright: Murmur, MIT license
+directories: { app: build/app, output: dist, buildResources: desktop }
+files: ['**/*', '!**/node_modules/**'] # everything is bundled
+npmRebuild: false
+protocols: { name: Murmur invite, schemes: [murmur] }
+electronFuses: # the packaged program is only Murmur, not a general Node or debugger
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+electronLanguages: [en, en-US] # the interface is English only; the other languages are 40 MB of menus
+mac:
+  target: [dmg, zip]
+  category: public.app-category.developer-tools
+  icon: desktop/icon-mac.png
+  artifactName: Murmur-${version}-mac-${arch}.${ext}
+  identity: '-' # ad-hoc: there is no Apple certificate
+  hardenedRuntime: false # with an ad-hoc signature it would refuse Electron's own framework
+  gatekeeperAssess: false
+  notarize: false
+  extendInfo:
+    NSLocalNetworkUsageDescription: Murmur connects to your friends' computers to share a room.
+    NSDesktopFolderUsageDescription: Murmur shares the project folder you choose with your room.
+    NSDocumentsFolderUsageDescription: Murmur shares the project folder you choose with your room.
+    NSDownloadsFolderUsageDescription: Murmur shares the project folder you choose with your room.
+dmg: { writeUpdateInfo: false }
+win:
+  target: [nsis]
+  icon: desktop/icon.png
+  artifactName: Murmur-${version}-windows-${arch}.${ext}
+nsis: { differentialPackage: false, include: desktop/uninstall.nsh }
+linux:
+  target: [AppImage, deb]
+  icon: desktop/icon.png
+  executableName: murmur
+  category: Development
+  synopsis: Code together with your friends and their agents
+  maintainer: Murmur <noreply@github.com>
+  artifactName: Murmur-${version}-linux-x64.${ext}
+deb: # electron-builder's list plus the two libraries Electron needs that a small system may lack
+  depends: [libgtk-3-0, libnotify4, libnss3, libxss1, libxtst6, xdg-utils, libatspi2.0-0, libuuid1, libsecret-1-0, libgbm1, 'libasound2t64 | libasound2']
+toolsets: { appimage: 1.0.3 } # static runtime: no libfuse2 needed, and the sandbox stays on where the system allows it
+publish: null
