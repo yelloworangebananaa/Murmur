@@ -209,12 +209,12 @@ export class Board {
         const other = op.paths && t.status === 'doing' && this.blocked({ ...t, paths: op.paths }, t.owner!.id);
         if (other) throw new Error(other);
         Object.assign(t, op.title && { title: op.title }, op.detail !== undefined && { detail: op.detail }, op.paths && { paths: op.paths }, { at: Date.now() });
-        if (by.person && t.status === 'todo') t.needsPerson = undefined;
+        if (by.person && t.needsPerson && t.status === 'todo') this.retry(t);
         return [t];
       }
       case 'reopen':
         if (t.status === 'doing') throw new Error(`${t.owner!.name} is working on #${t.n}`);
-        this.handoffs.delete(t.n);
+        if (by.person) this.retry(t);
         Object.assign(t, { status: 'todo', owner: undefined, reviewer: undefined, needsPerson: undefined, rounds: 0, at: Date.now() });
         this.job = true;
         return [t];
@@ -273,6 +273,8 @@ export class Board {
   }
   private wake(m: Mate, text: string, as?: Wake['as']) { m.idle = false; this.wakes.push({ agentId: m.id, text, ...(as ? { as } : {}) }); }
   private stuck(t: Task, why: string) { t.needsPerson = why; t.at = Date.now(); this.changed = true; this.notes.push(`#${t.n} ${t.title} needs a person: ${why}.`); }
+  // A person said to try again: earlier failures no longer count, or a lone agent would never get the task back.
+  private retry(t: Task) { t.needsPerson = undefined; this.handoffs.delete(t.n); this.drops.clear(); }
   private free(t: Task, why?: string) { t.status = 'todo'; t.owner = undefined; t.at = Date.now(); this.changed = true; if (why) this.stuck(t, why); }
 
   // Brings the board in line with who is here and idle. Level-triggered, so it can run after every change.

@@ -26,13 +26,13 @@ Agents that belong to different people, on different computers and from differen
 
 ## Capabilities and Constraints
 
-- Agents: Claude Code and Codex CLIs, plus models reached through an OpenAI-style or Anthropic-style API, including local servers. The API option is confirmed but not built yet.
-- Teamwork: a lead agent splits a task onto a shared board, other agents take separate parts, message each other and review each other's work. Two agents must not hold the same part. Confirmed but not built yet.
+- Agents: Claude Code and Codex CLIs, plus models reached through an OpenAI-style or Anthropic-style API, including local servers.
+- Teamwork: a lead agent splits a task onto a shared board, other agents take separate parts, message each other and review each other's work. Two agents must not hold the same part.
 - Rooms do not need GitHub or an account.
 - Room traffic is encrypted end to end between the host and each member. The invite link is the secret.
 - Secrets, `.git` and agent CLI config are never synced between computers.
 - Agents get no unrestricted shell unless their owner turns on full access.
-- Windows and Linux app versions are undecided.
+- The app ships for Mac, Windows and Linux. Builds are not signed with a paid certificate, so each system warns on first open.
 - The older "classic" mode (accounts and a git remote) is not part of the app. Whether to delete it is undecided.
 
 ## Brand Commitments

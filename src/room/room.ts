@@ -7,7 +7,7 @@ import { okHops, type Ev, type AgentInfo, type Hello, type HubMsg, type PeerMsg,
 
 export type { Ev } from './wire.ts';
 export const MAX_FILE = 2 << 20, MAX_HOPS = 4; // MAX_HOPS: default agent reply limit for new rooms
-const COLORS = ['#2f5fd0', '#ff5c9e', '#ffc917', '#00a19b', '#ff7a2e', '#8a5bd6', '#e2382f', '#8cc63e']; // spot inks, one per person
+const COLORS = ['#2f5fd0', '#ff5c9e', '#ffc917', '#00a19b', '#ff7a2e', '#7b4bc9', '#c92a22', '#8cc63e']; // spot inks, one per person
 const FEED_KEEP = 1000, RECENT_KEEP = 4000, MAX_FILES = 20000, POSTS_PER_10S = 120;
 
 export type FileRec = { b64: string; hash: string; by: string; at: number };

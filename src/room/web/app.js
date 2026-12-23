@@ -1,5 +1,5 @@
 // Murmur room UI. Talks only to this computer's Murmur (same origin).
-import { $, el, icon, api, attempt, ask, busy, choice, copy, keyed, rich, safeInk, store, badge, toast, CLI } from './ui.js';
+import { $, el, icon, api, attempt, ask, busy, choice, copy, dialog, keyed, rich, safeInk, store, badge, toast, CLI } from './ui.js';
 import { tasksView, filesView, fileChanged, followTool, toolPath, pick, watch, watching, resetWork } from './work.js';
 import { addAgent, agentSettings, connections, roomSettings, setupState, setupMessage, loadClis, readyClis } from './setup.js';
 
@@ -69,7 +69,15 @@ addEventListener('hashchange', invited);
 $('r-more').append(icon('gear')); $('r-invite').append(icon('link'), 'Copy invite link');
 $('r-setup').append(icon('plug'), 'Agents and models'); $('r-leave').append(icon('leave'), 'Leave room');
 $('r-more').onclick = () => roomSettings(leave);
-$('r-invite').onclick = () => copy(S.room.invite, 'Invite link copied. Anyone who has it can join.');
+$('r-invite').onclick = async () => {
+  if (!await copy(S.room.invite)) return;
+  let tail = false; try { const [a, b] = new URL(S.room.invite).hostname.split('.').map(Number); tail = a === 100 && b >= 64 && b < 128; } catch {}
+  const site = el('a', { href: 'https://tailscale.com/download', target: '_blank', rel: 'noopener noreferrer', textContent: 'Tailscale' });
+  dialog('Invite link copied', d => [el('p', { textContent: 'Send it to your friend. They open Murmur, click Join a room and paste it.' }),
+    tail ? el('p', {}, 'Your friend needs ', site, ' (free). Invite them to your Tailscale network, or share this computer with them there.') : el('p', {}, 'It works for friends on your Wi-Fi. To work from different places, everyone installs ', site, ' (free). Then start Murmur again and copy a new link.'),
+    el('p', { className: 'help', textContent: 'Anyone who has this link can change the files and talk to your agents.' }),
+    el('div', { className: 'd-row' }, el('button', { type: 'button', className: 'primary', textContent: 'Done', onclick: () => d.close() }))], 'narrow');
+};
 $('r-setup').onclick = () => connections();
 $('r-leave').onclick = () => leave();
 async function leave(title = 'Leave this room?') {
@@ -82,9 +90,9 @@ function agentRow(a) {
   const working = a.status === 'working', watchIt = () => watch(a.watched ? null : a.name);
   const about = [a.cli === 'api' ? a.model : CLI[a.cli] ?? a.cli, a.cli !== 'api' && a.model].filter(Boolean).join(', ');
   return el('li', { className: `agent-row${working ? ' working' : ''}${a.watched ? ' watched' : ''}` },
-    el('button', { type: 'button', className: 'agent-main', title: a.watched ? `Stop watching ${a.name}` : `Watch what ${a.name} edits`, 'aria-pressed': String(a.watched), onclick: watchIt }, badge(a.name, a.color, true),
-      el('span', {}, el('span', { className: 'nm' }, a.name, a.lead && el('span', { className: 'lead', textContent: 'Lead' })), el('span', { className: 'doing', textContent: working ? a.doing || 'Thinking' : a.status === 'stopped' ? 'Stopped. Write to it to start it again' : about }))),
-    a.mine && working && el('button', { type: 'button', className: 'icon', 'aria-label': `Stop ${a.name}`, title: 'Stop', onclick: () => attempt(api('stopAgent', { id: a.id })) }, icon('stop')),
+    el('button', { type: 'button', className: 'agent-main', title: a.status === 'stopped' ? `${a.name} is stopped. Write to it or give it a task to go on.` : a.watched ? `Stop watching ${a.name}` : `Watch what ${a.name} edits`, 'aria-pressed': String(a.watched), onclick: watchIt }, badge(a.name, a.color, true),
+      el('span', {}, el('span', { className: 'nm' }, a.name, a.lead && el('span', { className: 'lead', textContent: 'Lead' })), el('span', { className: 'doing', textContent: working ? a.doing || 'Thinking' : a.status === 'stopped' ? 'Stopped' : about }))),
+    a.mine && working && el('button', { type: 'button', className: 'icon halt', 'aria-label': `Stop ${a.name}`, title: 'Stop', onclick: () => attempt(api('stopAgent', { id: a.id })) }, icon('stop')),
     a.mine && el('button', { type: 'button', className: 'icon', 'aria-label': `${a.name} settings`, title: 'Settings', onclick: () => agentSettings(a) }, icon('gear')));
 }
 function railView() {
@@ -166,7 +174,8 @@ const setMode = choice([$('m-team'), $('m-chat')], 'aria-checked', b => { mode =
 function composer() {
   const none = !S.agents.length, off = !S.room.connected;
   $('say-text').placeholder = mode === 'team' ? 'What should the team build?' : 'Say something. Use @name to ask one agent.';
-  $('say-help').textContent = off ? 'Waiting for the connection' : mode === 'team' ? (none ? 'Add an agent first' : S.agents.length === 1 ? 'Add a second agent to split work' : '') : '';
+  const help = off ? 'Waiting for the connection' : mode === 'team' ? (none ? 'Add an agent first' : S.agents.length === 1 ? 'Add a second agent to split work' : '') : '';
+  $('say-help').textContent = help; $('say-help').hidden = !help;
   $('say-go').disabled = off || (mode === 'team' && none);
 }
 const box = $('say-text');
@@ -176,8 +185,10 @@ $('say').onsubmit = async e => {
   const text = box.value.trim();
   if (!text || $('say-go').disabled) return;
   box.value = ''; grow(); toEnd();
-  try { await api(mode === 'team' ? 'job' : 'say', { text }); } catch (x) { if (!box.value) { box.value = text; grow(); } toast(x.message, true); }
+  try { await api(mode === 'team' && !toOne(text) ? 'job' : 'say', { text }); } catch (x) { if (!box.value) { box.value = text; grow(); } toast(x.message, true); }
 };
+// Text that starts with a name is for that agent, not a job to split.
+const toOne = text => { const n = /^@([\w-]+)/.exec(text)?.[1].toLowerCase(); return !!n && (n === 'all' || S.agents.some(a => a.name.toLowerCase() === n)); };
 const menu = $('mention');
 let at = 0;
 const names = () => [...new Set([...S.agents.map(a => a.name), ...(S.agents.length > 1 ? ['all'] : []), ...S.peers.map(p => p.name).filter(n => n !== S.me.name && !/\s/.test(n))])];
@@ -190,6 +201,7 @@ function mentions() {
 function put(n) {
   const i = box.selectionStart, head = box.value.slice(0, i).replace(/@[\w-]*$/, `@${n} `);
   box.value = head + box.value.slice(i); box.selectionStart = box.selectionEnd = head.length; menu.hidden = true;
+  if (mode === 'team' && toOne(box.value)) setMode($('m-chat'));
 }
 box.oninput = () => { at = 0; grow(); mentions(); };
 box.onblur = () => { menu.hidden = true; };

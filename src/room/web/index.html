@@ -33,12 +33,13 @@
         <label class="field">Room name<input name="room" maxlength="60" placeholder="Uses the folder name"></label>
         <button class="primary wide">Start room</button>
         <p class="help">You get an invite link to send. Files like <code>.env</code>, keys and <code>.git</code> are never shared.</p>
+        <p class="help">Friends join from the same Wi-Fi. From other places, everyone needs <a href="https://tailscale.com/download" target="_blank" rel="noopener noreferrer">Tailscale</a> (free).</p>
       </form>
       <form id="f-join" role="tabpanel" aria-labelledby="t-join" hidden>
         <label class="field">Invite link<input name="link" spellcheck="false" autocomplete="off" placeholder="Paste the link your friend sent"></label>
         <div class="field"><span id="l-jf">Save the project in</span><button type="button" class="folder" data-for="join" aria-describedby="l-jf"></button></div>
         <button class="primary wide">Join room</button>
-        <p class="help">Your friend needs Murmur open. You both need the same Wi-Fi, or Tailscale.</p>
+        <p class="help">Your friend needs Murmur open. You both need the same Wi-Fi, or <a href="https://tailscale.com/download" target="_blank" rel="noopener noreferrer">Tailscale</a> (free).</p>
       </form>
       <p id="h-err" class="error" role="alert"></p>
       <div class="ready"><span id="h-ready"></span><button type="button" class="link" id="h-setup">Agents and models</button></div>
@@ -56,16 +57,16 @@
   <section class="talk" aria-label="Conversation">
     <div id="banner" class="banner" role="status" hidden></div>
     <ol id="feed" class="feed" tabindex="0" aria-label="Messages"></ol>
-    <button type="button" id="jump" class="jump" hidden>New messages</button>
     <form id="say" class="say">
+      <button type="button" id="jump" class="jump" hidden>New messages</button>
       <ul id="mention" class="menu" role="listbox" aria-label="Mention" hidden></ul>
       <textarea id="say-text" rows="1" aria-label="Message" aria-autocomplete="list" aria-controls="mention"></textarea>
+      <p id="say-help" class="help" hidden></p>
       <div class="say-row">
         <div class="seg small" role="radiogroup" aria-label="Send as">
           <button type="button" role="radio" id="m-team" aria-checked="true">Team task</button>
           <button type="button" role="radio" id="m-chat" aria-checked="false" tabindex="-1">Message</button>
         </div>
-        <span id="say-help" class="help"></span>
         <button class="primary" id="say-go">Send</button>
       </div>
     </form>

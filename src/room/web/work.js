@@ -43,7 +43,13 @@ function row(t) {
     el('option', { value: '', textContent: 'Anyone' }), ...t.people.map(a => el('option', { value: a, textContent: a })));
   who.value = t.owner && t.people.includes(t.owner.name) ? t.owner.name : '';
   const btn = (text, op, cls = '') => el('button', { type: 'button', className: cls, textContent: text, onclick: () => act(op) });
-  const note = el('textarea', { rows: 2, placeholder: 'What should change?', 'aria-label': 'What should change', value: drafts.get(t.id) ?? '', oninput: () => drafts.set(t.id, note.value) });
+  const note = el('textarea', { rows: 2, placeholder: t.needsPerson && t.status === 'todo' ? 'Tell the team what to do' : 'What should change?', 'aria-label': t.needsPerson && t.status === 'todo' ? 'Tell the team what to do' : 'What should change', value: drafts.get(t.id) ?? '', oninput: () => drafts.set(t.id, note.value) });
+  // An answer goes into the task itself, so whoever picks it up next reads it.
+  const stuck = t.needsPerson && t.status === 'todo';
+  const answer = async () => {
+    const text = note.value.trim();
+    if (await act(text ? { op: 'edit', task: t.n, detail: `${t.detail.slice(0, Math.max(0, 3900 - text.length))}\n\n${S.me.name}: ${text}`.trim() } : { op: 'reopen', task: t.n })) drafts.delete(t.id);
+  };
   const review = (verdict, need) => async () => {
     if (need && !note.value.trim()) return note.focus();
     if (await act({ op: 'review', task: t.n, verdict, note: note.value.trim() })) drafts.delete(t.id);
@@ -52,13 +58,14 @@ function row(t) {
     t.detail && el('p', { className: 't-detail', textContent: t.detail }),
     t.paths.length && el('p', { className: 't-paths' }, ...t.paths.map(p => el('button', { type: 'button', className: 'path', textContent: p, onclick: () => pick(p) }))),
     t.note && el('p', { className: 't-note' }, el('b', { textContent: 'Last note ' }), t.note),
-    t.status === 'review' && note,
+    (stuck || t.status === 'review') && note,
     el('div', { className: 't-acts' },
       (t.status === 'todo' || t.status === 'doing') && el('label', {}, 'For ', who),
       t.status === 'doing' && btn('Mark finished', { op: 'finish', task: t.n }),
       t.status === 'review' && el('button', { type: 'button', textContent: 'Approve', onclick: review('approve') }),
       t.status === 'review' && el('button', { type: 'button', textContent: 'Ask for changes', onclick: review('changes', true) }),
-      (t.status === 'done' || t.needsPerson) && btn(t.needsPerson ? 'Try again' : 'Reopen', { op: 'reopen', task: t.n }),
+      stuck && el('button', { type: 'button', className: 'primary', textContent: 'Try again', onclick: answer }),
+      t.status === 'done' && btn('Reopen', { op: 'reopen', task: t.n }),
       el('button', { type: 'button', className: 'quiet', textContent: 'Remove', onclick: async () => {
         if (t.status === 'done' || await ask('Remove this task?', `“${t.title}” is not done yet. Files that were already changed stay as they are.`, 'Remove task', true)) act({ op: 'remove', task: t.n });
       } }))].filter(Boolean));

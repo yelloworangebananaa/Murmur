@@ -10,9 +10,15 @@ const option = (value, text) => el('option', { value, textContent: text });
 
 // A select plus "Other…", which reveals a text box for an exact id.
 function modelPicker(models, cur, def) {
+  // Hundreds of models (OpenRouter and the like): type to filter instead of scrolling a menu.
+  if (models.length > 30 && !def) {
+    const list = el('datalist', { id: 'model-list' }, ...models.map(m => option(m.id, m.label))), box = el('input', { value: cur ?? '', placeholder: `Type to search ${models.length} models`, spellcheck: false, autocomplete: 'off' });
+    box.setAttribute('list', 'model-list');
+    return { nodes: [box, list], select: box, value: () => box.value.trim() };
+  }
   const s = el('select', { name: 'model' }), other = el('input', { 'aria-label': 'Exact model name', placeholder: 'Exact model name', spellcheck: false, hidden: true });
   const known = models.map(m => m.id);
-  s.append(...(def ? [option('', def)] : []), ...models.map(m => option(m.id, m.label)), option('\0', 'Other…'));
+  s.append(...(def || (models.length && !cur) ? [option('', def || 'Choose a model')] : []), ...models.map(m => option(m.id, m.label)), option('\0', 'Other…'));
   if (cur && !known.includes(cur)) { s.value = '\0'; other.value = cur; other.hidden = false; } else if (cur) s.value = cur;
   if (!def && !models.length) { s.value = '\0'; other.hidden = false; }
   s.onchange = () => { other.hidden = s.value !== '\0'; if (!other.hidden) other.focus(); s.dispatchEvent(new CustomEvent('picked')); };
@@ -50,7 +56,7 @@ async function options(src, cur = {}) {
 }
 const freeName = base => { const used = S.agents.map(a => a.name.toLowerCase()); let n = base, i = 2; while (used.includes(n.toLowerCase())) n = base + i++; return n; };
 
-export function addAgent() {
+export function addAgent(want) { // want: { cli, providerId } to have selected
   dialog('Add an agent', (d, body) => {
     const err = el('p', { className: 'error', role: 'alert' }), list = el('div', { className: 'sources', role: 'radiogroup', 'aria-label': 'Which agent' }), rest = el('div', { className: 'd-rest' });
     let src = null, opts = null, turn = 0;
@@ -67,16 +73,17 @@ export function addAgent() {
       opts = o; go.disabled = false;
       rest.replaceChildren(...[field('Name', name, 'Friends and other agents use this name to talk to it.'), s.cli === 'custom' && field('Command', cmd, 'The prompt arrives on standard input. Or write {promptfile} for a file path, or {prompt} for the text.'), ...o.nodes].filter(Boolean));
     }
-    const radio = (s, title, state) => { const b = el('button', { type: 'button', role: 'radio', 'aria-checked': 'false', onclick: () => choose(s, b) }, el('b', { textContent: title }), el('span', { textContent: state })); return b; };
+    const radio = (s, title, state) => { const b = el('button', { type: 'button', role: 'radio', 'aria-checked': 'false', onclick: () => choose(s, b) }, el('b', { textContent: title }), el('span', { textContent: state })); b.dataset.key = s.providerId ?? s.cli; return b; };
     async function draw() {
       list.replaceChildren(el('p', { className: 'help', textContent: 'Looking for agents on this computer…' }));
       const found = await loadClis(), main = found.filter(c => c.cli === 'claude' || c.cli === 'codex' || c.installed);
       const cliRow = c => c.installed && c.loggedIn !== false ? radio({ cli: c.cli, name: { claude: 'Claude', opencode: 'OpenCode' }[c.cli] ?? CLI[c.cli] ?? c.cli }, c.label, 'Ready')
-        : el('button', { type: 'button', className: 'off', onclick: () => { d.close(); connections(); } }, el('b', { textContent: c.label }), el('span', { textContent: c.installed ? 'Log in first' : 'Set up' }));
+        : el('button', { type: 'button', className: 'off', onclick: () => { d.close(); connections({ back: true }); } }, el('b', { textContent: c.label }), el('span', { textContent: c.installed ? 'Log in first' : 'Set up' }));
       list.replaceChildren(...main.map(cliRow), ...S.providers.map(p => radio({ cli: 'api', providerId: p.id, name: p.name }, p.name, 'API')),
-        el('button', { type: 'button', className: 'off', onclick: () => { d.close(); connections(true); } }, el('b', { textContent: 'Another model' }), el('span', { textContent: 'API key or local' })),
+        el('button', { type: 'button', className: 'off', onclick: () => { d.close(); connections({ back: true, add: true }); } }, el('b', { textContent: 'Another model' }), el('span', { textContent: 'API key or local' })),
         radio({ cli: 'custom', name: 'Agent' }, 'Custom command', 'Advanced'));
-      list.querySelector('[role=radio]')?.click();
+      const all = [...list.querySelectorAll('[role=radio]')], key = want?.providerId ?? want?.cli;
+      (all.find(b => b.dataset.key === key) ?? all[0])?.click();
     }
     const form = el('form', { onsubmit: async e => {
       e.preventDefault();
@@ -117,25 +124,31 @@ export function agentSettings(a) {
 }
 
 // ---------------- agents and models ----------------
-let onSetup = null;
-export const setupMessage = m => onSetup?.(m);
+// One install or login runs at a time. Its state lives here, so closing the dialog does not lose it.
+let running = null, last = '', page = '', onSetup = null;
+export function setupMessage(m) {
+  if (m.line) { last = m.line; page = /https:\/\/[^\s"'<>]+/.exec(m.line)?.[0] ?? page; }
+  if (m.done) { running = null; page = ''; last = m.ok ? '' : sentence(m.error || 'That did not finish'); }
+  if (onSetup) onSetup(m); else if (m.done) { const c = clis?.find(x => x.cli === m.cli)?.label ?? 'The agent'; toast(m.ok ? `${c} is ready.` : last, !m.ok); last = ''; loadClis().then(() => document.dispatchEvent(new CustomEvent('clis'))); }
+}
 const PRESET = [['OpenAI', 'openai', 'https://api.openai.com/v1'], ['Anthropic', 'anthropic', 'https://api.anthropic.com'], ['OpenRouter', 'openai', 'https://openrouter.ai/api/v1'], ['Something else', 'openai', '']];
-export function connections(addNow = false) {
+export function connections({ add: addNow = false, back = false } = {}) { // back: opened from Add an agent, so return there when it worked
   const d = dialog('Agents and models', me => {
     const cliBox = el('ul', { className: 'rows' }), apiBox = el('ul', { className: 'rows' }), formBox = el('div');
-    let running = null;
-    const line = el('p', { className: 'setup-line', role: 'status', hidden: true });
+    const line = el('div', { className: 'setup-line', role: 'status' });
+    const drawLine = () => { line.hidden = !last && !page; line.replaceChildren(el('span', { textContent: last }), ...(page ? [el('a', { className: 'btn', href: page, target: '_blank', rel: 'noopener noreferrer', textContent: 'Open the login page' })] : [])); };
+    drawLine();
     onSetup = m => {
-      if (m.line) line.textContent = m.line;
+      drawLine();
       if (!m.done) return;
-      running = null; line.hidden = !!m.ok; line.textContent = m.ok ? '' : sentence(m.error || 'That did not finish');
+      if (m.ok && back) { me.close(); return addAgent({ cli: m.cli }); }
       drawClis();
     };
     const start = (c, what) => async () => {
       if (what === 'install' && !await ask(`Install ${c.label}?`, `Murmur will download and run the official ${c.label} installer on this computer.`, 'Install')) return;
-      running = c.cli; line.hidden = false; line.textContent = what === 'login' ? 'Finish logging in from your browser.' : 'Installing…';
-      drawClis(clis);
-      if (!await attempt(api('setupCli', { cli: c.cli, what }))) { running = null; line.hidden = true; drawClis(clis); }
+      running = c.cli; page = ''; last = what === 'login' ? 'Finish logging in from your browser.' : 'Installing…';
+      drawLine(); drawClis(clis);
+      if (!await attempt(api('setupCli', { cli: c.cli, what }))) { running = null; last = ''; drawLine(); drawClis(clis); }
     };
     async function drawClis(have) {
       if (!have && !cliBox.firstChild) cliBox.replaceChildren(el('li', { className: 'help', textContent: 'Checking this computer…' }));
@@ -166,18 +179,18 @@ export function connections(addNow = false) {
       }) });
       formBox.replaceChildren(el('form', { className: 'd-rest inset', onsubmit: async e => {
         e.preventDefault();
-        await busy(save, 'Saving…', async () => { try { await api('saveProvider', val()); formBox.replaceChildren(add); setTimeout(drawApis, 50); toast('Saved.'); } catch (x) { msg.textContent = x.message; msg.classList.add('warn'); } });
-      } }, !p && quick, el('div', { className: 'pair' }, field('Name', name), field('Works like', style)), field('Address', url), field('API key', key, S.vault === 'os' ? 'Encrypted on this computer. Never shared with the room.' : 'Saved in a private file on this computer, not encrypted. Never shared with the room.'), msg,
+        await busy(save, 'Saving…', async () => { try { const { provider } = await api('saveProvider', val()); toast('Saved.'); setTimeout(() => { if (back) { me.close(); addAgent({ providerId: provider.id }); } else { formBox.replaceChildren(add); drawApis(); } }, 50); } catch (x) { msg.textContent = x.message; msg.classList.add('warn'); } });
+      } }, !p && quick, el('div', { className: 'pair' }, field('Name', name), field('Works like', style)), field('Address', url), field('API key', key, S.vault === 'os' ? 'Encrypted on this computer. Never shared with the room.' : 'Encrypted with a key that is kept in a private file on this computer. Never shared with the room.'), msg,
         el('div', { className: 'd-row' }, el('button', { type: 'button', textContent: 'Cancel', onclick: () => formBox.replaceChildren(add) }), test, save)));
       formBox.scrollIntoView({ block: 'nearest' });
     }
     const add = el('button', { type: 'button', onclick: () => form() }, icon('plus'), 'Add a connection');
     formBox.append(add);
     drawClis(); drawApis();
-    if (addNow) setTimeout(form, 0);
+    if (addNow) setTimeout(() => form(), 0);
     return [el('h3', { textContent: 'On this computer' }), cliBox, line, el('h3', { textContent: 'API keys and local models' }), apiBox, formBox];
   });
-  d.addEventListener('close', () => { onSetup = null; document.dispatchEvent(new CustomEvent('clis')); });
+  d.addEventListener('close', () => { onSetup = null; if (!running) last = ''; document.dispatchEvent(new CustomEvent('clis')); });
 }
 
 const quote = (dir, os) => os === 'win32' ? `cd "${dir}"` : `cd '${dir.replaceAll("'", `'\\''`)}'`;

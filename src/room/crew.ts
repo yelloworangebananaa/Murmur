@@ -1,6 +1,7 @@
 // This computer's agents in the room. Each one queues the messages that woke it and runs them as one turn of its
 // CLI, with a prompt built from a snapshot of the room. "PLAN:"/"CLAIM:" lines in its output become its status.
 // The turn runner is injected: agent.ts runTurn for real, a fake in tests.
+import { sep } from 'node:path';
 import { launch, type Mcp, type runTurn } from './agent.ts';
 import type { AgentInfo, WakeAs } from './wire.ts';
 import type { BoardOp, BoardView, Task } from './board.ts';
@@ -105,7 +106,8 @@ ${tasks.filter(t => t.status === 'done').slice(-20).map(t => `${taskLine(t)}${t.
       try {
         const { status: _s, claims: _c, queue: _q, history, stop: _t, seen: _n, halt: _h, task: _k, given: _g, acts: _a, sid, doing: _d, ...agent } = a;
         const turn = o.turn({ ...launch(a, { mcp: team?.mcp, resume: sid }), agent, history, team, prompt: prompt(a, batch, v), cwd: v.cwd, onSession: id => { a.sid = id; },
-          onOut: (kind, text) => { if (kind === 'agent') track(a, text); o.send({ t: 'feed', agentId: a.id, kind, text, hops }); } });
+          onOut: (kind, text) => { if (kind === 'agent') track(a, text); else if (kind === 'tool') text = text.replaceAll(v.cwd + sep, ''); // the room need not see where the folder is
+            o.send({ t: 'feed', agentId: a.id, kind, text, hops }); } });
         a.stop = turn.stop;
         await turn.done;
       } catch (e: any) { o.send({ t: 'feed', agentId: a.id, kind: 'error', text: e.message, hops }); }

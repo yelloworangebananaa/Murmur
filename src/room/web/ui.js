@@ -69,7 +69,7 @@ export async function busy(btn, label, fn) {
   try { return await fn(); } finally { btn.disabled = false; btn.replaceChildren(...was); }
 }
 export async function copy(text, done) {
-  try { await navigator.clipboard.writeText(text); toast(done); }
+  try { await navigator.clipboard.writeText(text); if (done) toast(done); return true; }
   catch { dialog('Copy this', d => [el('textarea', { readOnly: true, value: text, rows: 4, onfocus: e => e.target.select() }), el('div', { className: 'd-row' }, el('button', { type: 'button', className: 'primary', textContent: 'Close', onclick: () => d.close() }))]); }
 }
 

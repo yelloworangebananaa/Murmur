@@ -1,6 +1,7 @@
 // This computer's agents with a fake turn runner: queueing, batching, PLAN/CLAIM tracking, stop.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { sep } from 'node:path';
 import { createCrew, type Turn } from '../src/room/crew.ts';
 
 function setup(view: Partial<ReturnType<Parameters<typeof createCrew>[0]['room']>> = {}) {
@@ -12,7 +13,7 @@ function setup(view: Partial<ReturnType<Parameters<typeof createCrew>[0]['room']
     turns.push(t);
     return { done: new Promise<void>(r => { end = r; }), stop: () => { t.stopped = true; } };
   };
-  const crew = createCrew({ turn, send: m => sent.push(m), room: () => ({ name: 'demo', me: 'gio', peers: [{ name: 'gio' }], agents: [], feed: [], cwd: '/x', ...view }) });
+  const crew = createCrew({ turn, send: m => sent.push(m), room: () => ({ name: 'demo', me: 'gio', peers: [{ name: 'gio' }], agents: [], feed: [], cwd: `${sep}x`, ...view }) });
   crew.load([{ id: 'a1', name: 'Ann', cli: 'claude', cmd: 'claude -p', model: 'opus' }]);
   return { crew, turns, sent };
 }
@@ -32,6 +33,8 @@ test('crew: messages queued during a turn run together as the next turn, at the 
   assert.match(turns[1].prompt, /\[Bob\] second\n\[Cy\] third$/);
   turns[1].out('agent', 'done');
   assert.deepEqual(sent.at(-1), { t: 'feed', agentId: 'a1', kind: 'agent', text: 'done', hops: 3 });
+  turns[1].out('tool', `Edit ${['', 'x', 'a.ts'].join(sep)}`);
+  assert.equal(sent.at(-1).text, 'Edit a.ts'); // not where the folder is on this computer
   turns[1].end(); await tick();
   assert.equal(turns.length, 2);
   assert.equal(crew.busy(), undefined);

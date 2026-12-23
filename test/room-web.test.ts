@@ -18,6 +18,6 @@ for (const f of JS) test(`${f}: parses, uses ids that exist, and has no HTML sin
 });
 
 test('page and styles load nothing from the network and run no inline script', () => {
-  assert.doesNotMatch(html + read('app.css'), /(src|href)="https?:|url\(["']?https?:/);
+  assert.doesNotMatch(html.replace(/<a [^>]*>/g, '') + read('app.css'), /(src|href)="https?:|url\(["']?https?:/); // links people click are fine
   assert.doesNotMatch(html, /<script(?![^>]*src=)|\son\w+=/);
 });
