@@ -35,7 +35,8 @@ const KILL_GRACE_MS = 3000;
 const winQuote = (a: string) => (/^[\w./:=@+-]+$/.test(a) ? a : `"${a.replace(/"/g, '""')}"`);
 
 export const spawnChild: Spawn = (argv, o, h) => {
-  const c = WIN ? spawn(argv.map(winQuote).join(' '), { ...o, shell: true, windowsHide: true, stdio: 'pipe' })
+  // cmd.exe looks in the current folder before PATH, and that folder is shared: a synced claude.cmd must never run.
+  const c = WIN ? spawn(argv.map(winQuote).join(' '), { ...o, env: { ...o.env, NoDefaultCurrentDirectoryInExePath: '1' }, shell: true, windowsHide: true, stdio: 'pipe' })
     : spawn(argv[0], argv.slice(1), { ...o, detached: true, stdio: 'pipe' }); // own process group, so kill() reaches tools it spawned
   c.stdin!.on('error', () => {});
   c.stdout!.setEncoding('utf8').on('data', h.out);
