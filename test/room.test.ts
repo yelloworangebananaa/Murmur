@@ -184,7 +184,7 @@ test('folder dialog: native picker per OS, wired to both folder fields', async (
   assert.equal(folderDialog('win32')[0][0], 'powershell');
   assert.deepEqual(folderDialog('linux').map(a => a[0]), ['zenity', 'kdialog']);
   const html = readFileSync(new URL('../src/room/web/index.html', import.meta.url), 'utf8');
-  assert.equal(html.match(/<input type="hidden" name="folder"><button type="button" class="choose"/g)?.length, 2);
+  assert.equal(html.match(/<button type="button" class="folder" data-for="(create|join)"/g)?.length, 2);
 });
 
 test('starting a room requires a chosen folder', async () => {
