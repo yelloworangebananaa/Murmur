@@ -1,7 +1,7 @@
 {
   "name": "murmur",
-  "version": "0.1.0",
-  "description": "Self-hosted multiplayer Claude Code: hub, node daemon, coordination MCP, web UI",
+  "version": "0.2.0",
+  "description": "Code together with your friends and their AI agents, live, in one project folder",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -16,13 +16,21 @@
     "start": "node src/room/main.ts",
     "test": "node --test --test-concurrency=1 \"test/**/*.test.ts\"",
     "hub": "node src/hub/main.ts",
-    "classic": "node src/app.ts"
+    "classic": "node src/app.ts",
+    "app": "node desktop/build.mjs && electron build/app",
+    "dist": "node desktop/build.mjs && electron-builder --config desktop/builder.yml --publish never"
   },
   "dependencies": {
     "@highlightjs/cdn-assets": "^11.12.0",
     "@modelcontextprotocol/sdk": "^1.32.1",
+    "node-diff3": "^4.0.0",
     "shell-quote": "^1.12.0",
     "ws": "^8.22.0",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2"
   }
 }

@@ -1,0 +1,8 @@
+<!-- Murmur: two birds of a murmuration, flying together. The near one is also the letter m. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 824 824">
+  <rect width="824" height="824" rx="184" fill="#11493C"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M150 640 C158 430 356 372 392 596 C420 356 640 372 676 566" stroke="#F7ECD2" stroke-width="104"/>
+    <path d="M430 262 C442 166 540 142 560 244 C574 132 684 140 706 224" stroke="#FFB52E" stroke-width="68"/>
+  </g>
+</svg>
