@@ -15,7 +15,8 @@ import { exec } from '../claude.ts';
 import { agentName, okHops, type UiMsg } from './wire.ts';
 import { okPath } from './paths.ts';
 import { kindList, kindOf } from './kinds.ts';
-import { addresses, bestAddress, inviteLink, needsTailscale, onTailscale, readInvite } from './invite.ts';
+import { addresses, inviteLink, needsTailscale, onTailscale, readInvite, wifiAddress } from './invite.ts';
+import type { Door } from './door.ts';
 import { openSession, type RoomConf, type Session } from './session.ts';
 import { createSetup, type Clis, type NeedsPart } from './setup.ts';
 import type { AgentDef, Turn } from './crew.ts';
@@ -32,7 +33,11 @@ const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.j
 // Worked out only when nobody passes `assets`: a bundled desktop app has no import.meta.url to resolve these from.
 const ownAssets = () => ({ web: fileURLToPath(new URL('./web/', import.meta.url)), hl: fileURLToPath(import.meta.resolve('@highlightjs/cdn-assets/es/highlight.min.js')) }); // hl: syntax colors in the code view
 // Parts of the app that load on first use; tests pass fakes.
-const PARTS = { providers: () => import('./providers.ts'), api: () => import('./api.ts'), clis: (): Promise<Clis> => import('./clis.ts'), needs: (): Promise<NeedsPart> => import('./needs.ts') };
+const PARTS = { providers: () => import('./providers.ts'), api: () => import('./api.ts'), clis: (): Promise<Clis> => import('./clis.ts'), needs: (): Promise<NeedsPart> => import('./needs.ts'),
+  door: async (): Promise<(port: number, onLine: (l: string) => void) => ReturnType<typeof import('./door.ts').openDoor>> => {
+    const { openDoor } = await import('./door.ts'), { tailscaleCli } = await import('./needs.ts');
+    return (port, onLine) => openDoor(tailscaleCli() ?? 'tailscale', port, onLine);
+  } };
 type Parts = typeof PARTS;
 
 // Native "choose folder" dialog per OS. Prints the chosen path; non-zero exit when cancelled.
@@ -93,11 +98,28 @@ export async function createPeer(o: { home: string; port?: number; hubPort?: num
 
   // ---------------- friends ----------------
   const publicHost = () => o.publicHost ?? process.env.OVERPRINT_PUBLIC_HOST, nets = o.addresses ?? addresses;
-  // The address changes when Tailscale connects, so a hosted room's link is made each time it is asked for.
-  const inviteOf = (r: RoomConf) => r.hosted && hub ? inviteLink(publicHost() ?? bestAddress(nets()), hub.port, r.roomId, r.key) : r.invite;
-  const reachable = (r: RoomConf) => onTailscale(nets()) || (r.hosted ? !!publicHost() : !needsTailscale(r.hubUrl));
+  let door: Door | null = null;
+  // The address changes when the door opens, so a hosted room's link is made each time it is asked for.
+  const inviteOf = (r: RoomConf) => r.hosted && hub ? inviteLink(publicHost() || !door ? `http://${publicHost() ?? wifiAddress(nets())}:${hub.port}` : door.url, r.roomId, r.key) : r.invite;
+  const reachable = (r: RoomConf) => r.hosted ? !!(publicHost() || door) : !needsTailscale(r.hubUrl) || onTailscale(nets());
+  function openDoor(onLine: (l: string) => void) {
+    const at = session;
+    let run: { stop(): void } | undefined, stopped = false;
+    const done = (async () => {
+      if (!at?.room.hosted || !hub) return { ok: false, error: 'the room is closed' };
+      const open = await parts.door();
+      if (stopped) return { ok: false, error: 'cancelled' };
+      const r = run = open(hub.port, onLine), { door: d, ...result } = await r.done;
+      if (!d) return result;
+      if (session !== at) { d.close(); return { ok: false, error: 'the room is closed' }; }
+      door = d; at.room.open = true; saveConf(); sendState();
+      void d.closed.then(() => { if (door !== d) return; door = null; at.tell('Friends on other networks cannot reach this room any more: Tailscale stopped. Click "Copy invite link" to open it again.'); sendState(); });
+      return result;
+    })();
+    return { done, stop() { stopped = true; run?.stop(); } };
+  }
 
-  const setup = createSetup({ clis: parts.clis, needs: parts.needs, changed: jobs => toUi({ t: 'setup', jobs }),
+  const setup = createSetup({ clis: parts.clis, needs: parts.needs, door: openDoor, changed: jobs => toUi({ t: 'setup', jobs }),
     done(id) {
       if (id === 'tailscale') { session?.reconnect(); sendState(); }
       if (id === 'model' && !providers.list().some(p => p.baseUrl === LOCAL_API)) { providers.save({ name: 'On this computer', style: 'openai', baseUrl: LOCAL_API }); sendState(); }
@@ -132,14 +154,15 @@ export async function createPeer(o: { home: string; port?: number; hubPort?: num
   };
   const sendState = () => toUi(state());
 
-  function leave() { session?.close(); session = null; }
+  function leave() { const d = door; door = null; d?.close(); setup.skip('door'); session?.close(); session = null; }
   function enter(room: RoomConf, name: string) {
     leave();
     conf.name = sanitize(name, 32) || 'guest'; conf.room = room; saveConf();
     session = openSession({ room, me: { id: conf.peerId, name: conf.name }, agents: conf.agents, turn: i => i.agent.cli === 'api' ? apiTurn(i) : runTurn(i),
       serve(call) { const { token, close } = mcp.open(call); return { mcp: { url: `${url()}/mcp`, tokenEnv: MCP_TOKEN_ENV, token }, close }; },
       emit: toUi, changed: sendState, renamed(n) { room.name = n; saveConf(); } });
-    if (!room.hosted && !reachable(room)) setup.want(['tailscale']).catch(() => {}); // the friend's computer is only there on Tailscale
+    // A friend may be waiting for this room to come back. A link from Overprint 1.0 leads to a computer that is only on Tailscale.
+    if (room.hosted ? room.open && !reachable(room) : !reachable(room)) setup.want([room.hosted ? 'friends' : 'tailscale']).catch(() => {});
   }
   async function ensureHub() {
     const open = (port: number) => createRoomHub({ dataDir: join(o.home, 'hub'), port, host: o.hubHost ?? '0.0.0.0' });
@@ -180,11 +203,11 @@ export async function createPeer(o: { home: string; port?: number; hubPort?: num
       if (!sanitize(b.name, 32)) throw new Error('pick a name');
       enter({ hubUrl: i.hubUrl, roomId: i.roomId, key: i.key, folder: resolve(String(b.folder || defaultFolder(i.roomId))), invite: i.link }, b.name);
     },
-    // The link for a friend, and from where it works. When that is only this Wi-Fi, Tailscale is set up now (check: only look).
+    // The link for a friend, and whether it works from anywhere. When it does not, that is set up now (check: only look).
     async invite(b) {
-      const r = here().room, link = inviteOf(r), reach = needsTailscale(link) ? 'tailscale' : reachable(r) ? 'other' : 'wifi';
-      if (reach === 'wifi' && !b.check) await setup.want(['tailscale']);
-      return { link, reach };
+      const r = here().room, anywhere = !r.hosted || reachable(r);
+      if (!anywhere && !b.check) await setup.want(['friends']);
+      return { link: inviteOf(r), anywhere };
     },
     leave() { leave(); conf.room = undefined; conf.agents = []; saveConf(); },
     async rejoin() {

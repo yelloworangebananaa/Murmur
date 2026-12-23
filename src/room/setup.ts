@@ -1,7 +1,7 @@
 // Setting up this computer: what is missing, in which order it is installed, and how far that is. Runs here and not in
 // the page, so closing or reloading the page loses nothing. One step at a time; pages show jobs() and send clicks back.
 import { sanitize } from '../shared.ts';
-import type { CliStatus } from './clis.ts';
+import type { CliStatus, Setup } from './clis.ts';
 import type { Needs } from './needs.ts';
 
 export type Job = { id: string; title: string; state: 'waiting' | 'busy' | 'done' | 'failed'; line: string; page?: string; raw?: string }; // page: a login to open. raw: the program's own words
@@ -9,14 +9,16 @@ type Step = { id: string; title: string; busy: string; after?: string }; // afte
 export type Clis = Pick<typeof import('./clis.ts'), 'cliStatus' | 'runSetup' | 'fixPath'>;
 export type NeedsPart = Pick<typeof import('./needs.ts'), 'needs' | 'runNeed'>;
 
-// The missing steps for what a person wants: agent CLIs by name, 'local' (a free model here) or 'tailscale'.
+// The missing steps for what a person wants: agent CLIs by name, 'local' (a free model here), 'tailscale', or 'friends'
+// (a web address for the open room, which needs Tailscale on this computer only).
 export function plan(want: string[], clis: CliStatus[], n: Needs | null): Step[] {
   const out: Step[] = [];
   for (const c of clis) if (want.includes(c.cli) && !c.ready) {
     if (!c.installed) out.push({ id: `${c.cli}:install`, title: `Install ${c.label}`, busy: 'Downloading' });
     if (c.canLogin) out.push({ id: `${c.cli}:login`, title: `Log in to ${c.label}`, busy: 'Finish in your browser', after: `${c.cli}:install` });
   }
-  if (n && want.includes('tailscale') && !n.tailscale.connected) out.push({ id: 'tailscale', title: n.tailscale.installed ? 'Connect to Tailscale' : 'Install Tailscale', busy: 'Opening Tailscale' });
+  if (n && (want.includes('tailscale') || want.includes('friends')) && !n.tailscale.connected) out.push({ id: 'tailscale', title: n.tailscale.installed ? 'Connect to Tailscale' : 'Install Tailscale', busy: 'Opening Tailscale' });
+  if (want.includes('friends')) out.push({ id: 'door', title: 'Open your room to friends', busy: 'Asking Tailscale for a web address', after: 'tailscale' });
   if (n && want.includes('local') && !n.model.ready) {
     if (!n.ollama.running) out.push({ id: 'ollama', title: n.ollama.installed ? 'Start Ollama' : 'Install Ollama', busy: 'Starting' });
     out.push({ id: 'model', title: `Download ${n.model.from}`, busy: 'Asking for the model', after: 'ollama' });
@@ -30,10 +32,11 @@ const PLAIN: [RegExp, string][] = [
   [/ENOSPC|no space left/i, 'This computer has no space left. Free some, then try again.'],
   [/EACCES|EPERM|permission denied/i, 'This computer did not allow the installation. Ask the person who manages it.'],
 ];
+const NEEDS = ['local', 'tailscale', 'friends'];
 const active = (j: Job) => j.state === 'waiting' || j.state === 'busy';
 
 // changed: the list is different. done: a step worked, or was not needed ('model' when the model is already here).
-export function createSetup(o: { clis(): Promise<Clis>; needs(): Promise<NeedsPart>; changed(jobs: Job[]): void; done(id: string): unknown }) {
+export function createSetup(o: { clis(): Promise<Clis>; needs(): Promise<NeedsPart>; door?(onLine: (l: string) => void): Setup; changed(jobs: Job[]): void; done(id: string): unknown }) {
   let jobs: (Job & Step)[] = [], current: { id: string; stop(): void } | null = null, working = false, over = false;
   const view = (): Job[] => jobs.map(({ id, title, state, line, page, raw }) => ({ id, title, state, line, ...(page ? { page } : {}), ...(raw ? { raw } : {}) }));
   const show = () => o.changed(view());
@@ -49,7 +52,7 @@ export function createSetup(o: { clis(): Promise<Clis>; needs(): Promise<NeedsPa
     try {
       const clis = await o.clis();
       if (what === 'login' && (await clis.cliStatus()).some(c => c.cli === cli && c.ready)) { j.state = 'done'; j.line = ''; current = null; return; } // still logged in from before
-      const run = what ? clis.runSetup(cli, what as 'install' | 'login', onLine) : (await o.needs()).runNeed(cli, onLine);
+      const run = cli === 'door' ? o.door!(onLine) : what ? clis.runSetup(cli, what as 'install' | 'login', onLine) : (await o.needs()).runNeed(cli, onLine);
       stop = run.stop;
       if (skipped) stop();
       const r = await run.done;
@@ -76,7 +79,7 @@ export function createSetup(o: { clis(): Promise<Clis>; needs(): Promise<NeedsPa
     jobs: view,
     // Adds what is missing for `want` to the list and starts. A finished list makes room for the new one.
     async want(want: string[]) {
-      const [clis, needs] = await Promise.all([want.some(w => w !== 'local' && w !== 'tailscale') ? o.clis().then(m => m.cliStatus()) : [], want.includes('local') || want.includes('tailscale') ? o.needs().then(m => m.needs()) : null]);
+      const [clis, needs] = await Promise.all([want.some(w => !NEEDS.includes(w)) ? o.clis().then(m => m.cliStatus()) : [], want.some(w => NEEDS.includes(w)) ? o.needs().then(m => m.needs()) : null]);
       if (over) return [];
       if (want.includes('local') && needs?.model.ready) await o.done('model');
       const add = plan(want, clis, needs).filter(s => !jobs.some(j => j.id === s.id && active(j)));

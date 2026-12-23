@@ -21,7 +21,7 @@ Agents that belong to different people, on different computers and from differen
 ## Operating Context
 
 - Ships as a desktop app. The interface is web technology inside a desktop window.
-- One person hosts a room on their computer. Others join with an invite link over Tailscale, from anywhere. Overprint installs and connects Tailscale when the host invites the first friend, and when a friend joins.
+- One person hosts a room on their computer. Others join from anywhere with only Overprint and an invite link: no Tailscale and no account. Overprint gives the room a web address through Tailscale Funnel when the host invites the first friend; only the host installs, logs in to and allows Tailscale, once.
 - Each agent runs on its owner's computer, with that owner's own login or API key.
 
 ## Capabilities and Constraints

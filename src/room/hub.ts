@@ -81,19 +81,20 @@ export async function createRoomHub(o: { dataDir: string; port?: number; host?: 
   const fails = new Map<string, { n: number; at: number }>();
   wss.on('connection', async (ws, req) => {
     ws.on('error', () => {});
-    const ip = req.socket.remoteAddress ?? '';
+    // Behind Tailscale Funnel everyone comes from this computer; it sets the header to the real address.
+    const direct = req.socket.remoteAddress ?? '', via = req.headers['x-forwarded-for'], ip = via && /^(::ffff:)?127\.|^::1$/.test(direct) ? String(via).split(',').at(-1)!.trim() : direct;
     const f = fails.get(ip);
     if (f && Date.now() - f.at > FAIL_WINDOW) fails.delete(ip);
     if ((fails.get(ip)?.n ?? 0) >= FAIL_MAX) return deny(ws, 'too many wrong links from your address; try again later');
     let room: Room | undefined, me: Member | undefined;
     ws.on('close', () => { if (room && me) deliver(room, room.leave(me)); });
+    // Counted before the hello is in, so that one address cannot hold many half-open connections either.
+    if (fails.size > 10_000) fails.clear();
+    const g = fails.get(ip) ?? { n: 0, at: Date.now() };
+    g.n++; fails.set(ip, g);
     const a = await accept(ws, id => rooms.get(id)?.key);
-    if (a === 'denied') {
-      if (fails.size > 10_000) fails.clear();
-      const g = fails.get(ip) ?? { n: 0, at: Date.now() };
-      g.n++; fails.set(ip, g);
-      return deny(ws, 'room not found or wrong link');
-    }
+    if (a === 'denied') return deny(ws, 'room not found or wrong link');
+    g.n--;
     if (!a || ws.readyState !== 1) return;
     const r = room = rooms.get(a.roomId)!;
     const old = r.peers.get(a.hello.peerId);

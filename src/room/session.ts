@@ -10,7 +10,7 @@ import { teamCall, type TeamCall } from './tools.ts';
 import type { Mcp } from './kinds.ts';
 import type { BoardOp, BoardView } from './board.ts';
 
-export type RoomConf = { name?: string; hubUrl: string; roomId: string; key: string; folder: string; hosted?: boolean; invite: string };
+export type RoomConf = { name?: string; hubUrl: string; roomId: string; key: string; folder: string; hosted?: boolean; open?: boolean; invite: string }; // open: friends were invited, so it gets its web address again
 const REPLY_MS = 15_000, CONNECT_MS = 10_000, RETRY_MS = 2000, FEED_KEEP = 300;
 
 // changed: the page needs the whole state again; smaller news goes to `emit`. serve: puts an agent's team tools where its CLI can call them.
@@ -103,7 +103,7 @@ export function openSession(o: { room: RoomConf; me: { id: string; name: string 
 
   const need = () => { if (!online()) throw new Error('not connected to the room'); };
   return {
-    room: o.room, root: disk.root, crew,
+    room: o.room, root: disk.root, crew, tell,
     view: () => ({ name, color, denied, connected: online() && presence.peers.length > 0, ...presence, feed, board, files: sync.paths() }),
     read: disk.read, ask,
     send(m: PeerMsg) { need(); send(m); }, // for a person, who must know when it did not go out

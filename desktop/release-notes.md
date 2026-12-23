@@ -2,7 +2,7 @@ Start or join a room with your friends, add your agents, and work on one project
 
 ## New in 1.1
 
-- **Invite friends from anywhere, without setup questions.** Click **Copy invite link** in your room. If Tailscale is missing, Overprint installs it, connects you and then gives you the link. When a friend joins, the same happens on their computer.
+- **Friends join from anywhere with only the link.** Click **Copy invite link** in your room and send it. Your friends need no Tailscale and no account. The first time, Overprint sets up a free web address for your room through Tailscale: log in and allow it when it asks.
 - **Fixed: Tailscale.** Overprint could not connect Tailscale on a Mac, the download step could crash, and an invite link kept its old address after Tailscale connected.
 - **Agents answer you while they work.** When you @mention a busy agent, it stops, answers you, and then goes on with its work. A new team task also gets through to a busy lead. The host needs version 1.1 for this.
 - **Setup keeps going** when you close it or the window reloads, and you can retry or skip each step.
@@ -49,4 +49,4 @@ After that, Overprint opens normally. Apple describes these steps in [Open a Mac
 
 ## Hosting a room
 
-If your computer asks whether Overprint may use the network, allow it, or friends cannot reach your room. The first time you invite a friend, share your computer with them on your [Tailscale machines page](https://console.tailscale.com/admin/machines): find your computer, choose **Share**, and send them that link together with the invite link. They need their own Tailscale account, which is free for personal use.
+If your computer asks whether Overprint may use the network, allow it, or friends on your Wi-Fi cannot reach your room. Your room's web address is public and contains your computer's name in Tailscale, but only people with your invite link can enter.

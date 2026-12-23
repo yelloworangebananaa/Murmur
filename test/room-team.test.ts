@@ -157,26 +157,36 @@ test('board API: people run every operation, refusals come back as errors, the b
 
 const MISSING = { os: 'darwin', ram: 16, ollama: { installed: false, running: false, canInstall: true }, model: { name: 'm', from: 'm:1', gb: 1, ready: false, url: 'http://127.0.0.1:11434/v1' }, tailscale: { installed: false, connected: false, canInstall: true } };
 
-test('inviting a friend sets Tailscale up, and the link then carries the new address with the room still open', async () => {
-  const states: any[] = [], nets = ['192.168.1.5'];
-  const A = await host({ publicHost: undefined, addresses: () => nets, parts: { clis: async () => ({ fixPath: async () => {} }), needs: async () => ({ needs: async () => MISSING, runNeed: () => { nets.push('100.64.1.2'); return { done: Promise.resolve({ ok: true }), stop() {} }; } }) } });
+test('inviting a friend gives the room a web address, and only this computer needs Tailscale', async () => {
+  const states: any[] = [], order: string[] = [], home = tmp(); let shut = () => {}, closes = 0;
+  const parts = { clis: async () => ({ fixPath: async () => {} }), needs: async () => ({ needs: async () => MISSING, runNeed: (id: string) => { order.push(id); return { done: Promise.resolve({ ok: true }), stop() {} }; } }),
+    door: async () => (port: number) => { order.push(port > 0 ? 'door' : 'no port'); const closed = new Promise<void>(r => { shut = r; }); return { done: Promise.resolve({ ok: true, door: { url: 'https://mac.tail1.ts.net', closed, close() { closes++; shut(); } } }), stop() {} }; } };
+  let A = await host({ home, publicHost: undefined, addresses: () => ['100.64.1.2', '192.168.1.5'], parts });
   const ws = new WebSocket(A.url.replace('http', 'ws') + '/ws', { origin: A.url });
   ws.on('message', d => { const m = JSON.parse(String(d)); if (m.t === 'state' && m.room) states.push(m.room); });
   try {
     await new Promise(ok => ws.once('open', ok));
     await post(A, 'create', { name: 'Ana', room: 'r', folder: tmp() });
     const first = await post(A, 'invite', { check: true });
-    assert.deepEqual([first.reach, A.state().setup], ['wifi', []]); // only looked
-    assert.match(first.link, /^http:\/\/192\.168\.1\.5:/);
-    assert.equal((await post(A, 'invite', {})).reach, 'wifi');
-    await until('Tailscale is set up', () => A.state().setup[0]?.state === 'done');
-    assert.equal(A.state().setup[0].title, 'Install Tailscale');
+    assert.deepEqual([first.anywhere, A.state().setup], [false, []]); // only looked
+    assert.match(first.link, /^http:\/\/192\.168\.1\.5:/); // a Tailscale address would not work for a friend without it
+    assert.equal((await post(A, 'invite', {})).anywhere, false);
+    await until('the room is open', () => A.state().setup.length === 2 && A.state().setup.every((j: any) => j.state === 'done'));
+    assert.deepEqual(order, ['tailscale', 'door']);
     const now = await post(A, 'invite', {});
-    assert.equal(now.reach, 'tailscale');
-    assert.ok(now.link.startsWith('http://100.64.1.2:'));
+    assert.deepEqual([now.anywhere, now.link.split('/r/')[0]], [true, 'https://mac.tail1.ts.net']);
     assert.equal(now.link.split('/r/')[1], first.link.split('/r/')[1]); // same room, same key
     await until('the page knows', () => states.at(-1)?.invite === now.link);
     assert.equal(new Set(states.map(r => r.id)).size, 1); // the page tells rooms apart by this, so it keeps drafts and the open file
+    shut();
+    await until('the page knows it closed', () => A.state().room!.reachable === false);
+    assert.ok(A.state().feed.some((e: any) => /Tailscale stopped/.test(e.text)));
+    ws.close(); await A.close();
+    A = await host({ home, publicHost: undefined, addresses: () => ['192.168.1.5'], parts });
+    await A.api.rejoin({});
+    await until('open again without asking', () => A.state().room!.reachable); // friends may be waiting
+    await A.api.leave({});
+    assert.equal(closes, 1);
   } finally { ws.close(); await A.close(); }
 });
 

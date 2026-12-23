@@ -205,6 +205,18 @@ test('room: board and lead are saved with the room', () => {
   assert.equal((out.find(o => o.to === p && o.m.t === 'board')!.m as any).board.lead, 'b-ag');
 });
 
+test('hub: behind the web address people are told apart, and silent connections count too', async () => {
+  const hub = await createRoomHub({ dataDir: mkdtempSync(join(tmpdir(), 'overprint-room-')), port: 0, host: '127.0.0.1' });
+  const socks: WebSocket[] = [];
+  const first = (from: string) => new Promise<string>(ok => { const ws = new WebSocket(`ws://127.0.0.1:${hub.port}/ws`, { headers: { 'x-forwarded-for': from } }); socks.push(ws); ws.once('message', d => ok(JSON.parse(String(d)).t)); });
+  try {
+    for (let i = 0; i < 10; i++) assert.equal(await first('203.0.113.7'), 'challenge'); // never say hello
+    assert.equal(await first('203.0.113.7'), 'denied');
+    assert.equal(await first('8.8.8.8, 203.0.113.7'), 'denied'); // what the visitor wrote in the header does not help
+    assert.equal(await first('203.0.113.8'), 'challenge');
+  } finally { for (const s of socks) s.terminate(); await hub.close(); }
+});
+
 test('hub: the invite page explains itself and hands the link to the app without sending the key anywhere', async () => {
   const hub = await createRoomHub({ dataDir: mkdtempSync(join(tmpdir(), 'overprint-room-')), port: 0, host: '127.0.0.1' });
   try {

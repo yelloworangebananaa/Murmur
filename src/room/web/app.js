@@ -78,36 +78,34 @@ addEventListener('hashchange', invited);
 $('r-more').append(icon('gear')); $('r-invite').append(icon('link'), 'Copy invite link');
 $('r-setup').append(icon('plug'), 'Agents and models'); $('r-leave').append(icon('leave'), 'Leave room');
 $('r-more').onclick = () => roomSettings(leave);
-// Friends reach this computer over Tailscale, from anywhere. When it is missing here, inviting someone sets it up.
-const tailscale = j => j.id === 'tailscale', link = (href, textContent) => el('a', { href, target: '_blank', rel: 'noopener noreferrer', textContent });
+// The room gets a web address that works from anywhere. The first invite sets it up; friends need only the link.
+const doorway = j => j.id === 'tailscale' || j.id === 'door';
 $('r-invite').onclick = async () => {
   const r = await busy($('r-invite'), 'One moment…', () => attempt(api('invite')));
-  if (r?.reach === 'wifi') connectFirst(r.link); else if (r && await copy(r.link)) invite(r);
+  if (r && !r.anywhere) openFirst(r.link); else if (r && await copy(r.link)) invite(r);
 };
-function connectFirst(wifi) {
+function openFirst(wifi) {
   let asking = false;
-  dialog('Connect this computer', d => {
-    const only = el('button', { type: 'button', className: 'link', textContent: 'Copy a link that only works on this Wi-Fi', onclick: async () => { d.close(); if (await copy(wifi)) invite({ link: wifi, reach: 'wifi' }); } });
+  dialog('Open your room to friends', d => {
+    const only = el('button', { type: 'button', className: 'link', textContent: 'Copy a link that only works on this Wi-Fi', onclick: async () => { d.close(); if (await copy(wifi)) invite({ link: wifi }); } });
     const draw = async () => {
-      only.hidden = working(tailscale);
-      if (asking || working(tailscale)) return;
+      only.hidden = working(doorway);
+      if (asking || working(doorway)) return;
       asking = true;
       const r = await api('invite', { check: true }).catch(() => null);
-      if (r && r.reach !== 'wifi' && d.isConnected) { d.close(); invite(r, false); }
+      if (r?.anywhere && d.isConnected) { d.close(); invite(r, false); }
       asking = false;
     };
     document.addEventListener('jobs', draw);
     d.addEventListener('close', () => document.removeEventListener('jobs', draw));
-    only.hidden = working(tailscale);
-    return [el('p', { textContent: 'Friends reach your room through Tailscale, a free private network. Overprint sets it up now. Log in when it asks you to.' }), jobList(tailscale), only];
+    only.hidden = working(doorway);
+    return [el('p', { textContent: 'Overprint gives your room a web address through Tailscale, which is free. If a page asks you to log in or allow it, do that. You do this once, and your friends need only the link.' }), jobList(doorway),
+      el('p', { className: 'help', textContent: 'The address is public and contains this computer’s name in Tailscale. Only people with your invite link can enter.' }), only];
   });
 }
 function invite(r, copied = true) {
-  dialog(copied ? 'Invite link copied' : 'You are connected', d => [
-    el('p', { textContent: `${copied ? 'Send it' : 'Send the invite link'} to your friend. They open Overprint, click Join a room and paste it. Overprint sets up the rest on their computer.` }),
-    r.reach === 'wifi' ? el('p', { textContent: 'This link only works for friends on the same Wi-Fi as you.' })
-      : r.reach === 'tailscale' && (S.room.hosted ? el('p', {}, el('b', { textContent: 'First time with this friend? ' }), 'Let them reach this computer: open ', link('https://console.tailscale.com/admin/machines', 'your Tailscale machines'), ', find this computer, choose Share, and send them that link too.')
-        : el('p', { textContent: 'The host also has to share their computer with this friend in Tailscale.' })),
+  dialog(copied ? 'Invite link copied' : 'Your room is open to friends', d => [
+    el('p', { textContent: `${copied ? 'Send it' : 'Send the invite link'} to your friend. They open Overprint, click Join a room and paste it. ${r.anywhere ? 'It works from anywhere while your Overprint is open.' : 'It only works for friends on the same Wi-Fi as you.'}` }),
     el('p', { className: 'help', textContent: 'Anyone who has the invite link can change the files and talk to your agents.' }),
     el('div', { className: 'd-row' }, copied ? el('button', { type: 'button', className: 'primary', textContent: 'Done', onclick: () => d.close() })
       : el('button', { type: 'button', className: 'primary', textContent: 'Copy invite link', onclick: async () => { d.close(); await copy(r.link, 'Copied.'); } }))], 'narrow');
@@ -323,8 +321,8 @@ addEventListener('resize', () => { if (room.style.getPropertyValue('--work')) se
 
 function banner() {
   const b = $('banner'), R = S.room;
-  if (!b.firstChild) b.append(el('p'), jobList(tailscale));
-  b.hidden = R.connected; b.lastChild.hidden = R.hosted || !working(tailscale) && R.reachable;
+  if (!b.firstChild) b.append(el('p'), jobList(doorway));
+  b.hidden = R.connected; b.lastChild.hidden = R.hosted || !working(doorway) && R.reachable;
   b.firstChild.textContent = R.denied ? `Could not join: ${R.denied}. Ask your friend for a new link, or leave this room.` : R.hosted ? 'Opening the room…'
     : !R.reachable ? 'This room is on Tailscale, a free private network. Overprint connects this computer to it. Log in when it asks you to.'
     : `Looking for your friend’s computer. Your edits are safe here and sync when it is back.${R.tailscale ? ' Is this your first time together? Then your friend has to share their computer with you in Tailscale.' : ''}`;

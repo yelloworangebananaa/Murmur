@@ -97,9 +97,10 @@ test('every agent kind is complete, and only kinds with tools count as having th
 });
 
 test('an invite survives the round trip; anything else is refused', () => {
-  const link = inviteLink('100.64.1.2', 7341, 'abc', 'k-_1');
+  const link = inviteLink('http://100.64.1.2:7341', 'abc', 'k-_1');
   assert.deepEqual(readInvite(` ${link}\n`), { hubUrl: 'http://100.64.1.2:7341', roomId: 'abc', key: 'k-_1', link });
   assert.equal(readInvite(link.replace('#', '?fbclid=1#'))!.link, link);
+  assert.equal(readInvite(inviteLink('https://mac.tail1.ts.net', 'abc', 'k'))!.hubUrl, 'https://mac.tail1.ts.net');
   for (const bad of ['', null, 'hello', link.replace('#', '?'), link.replace('http', 'file'), link.replace('100', 'a:b@100'), `${link}&x=1`, link.replace('/r/', '/x/r/')]) assert.equal(readInvite(bad), null, String(bad));
 });
 

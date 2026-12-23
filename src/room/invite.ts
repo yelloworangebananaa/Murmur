@@ -10,9 +10,10 @@ export const isTailscale = (a: string) => { const [x, y] = a.split('.').map(Numb
 export const addresses = () => Object.values(networkInterfaces()).flat().filter(i => i?.family === 'IPv4' && !i.internal).map(i => i!.address);
 export const onTailscale = (all = addresses()) => all.some(isTailscale);
 export const bestAddress = (all = addresses()) => all.find(isTailscale) ?? all[0] ?? '127.0.0.1';
+export const wifiAddress = (all = addresses()) => all.find(a => !isTailscale(a)) ?? all[0] ?? '127.0.0.1';
 
 // The key rides in the #fragment, which browsers never send to a server, so opening the link cannot leak it.
-export const inviteLink = (host: string, port: number, roomId: string, key: string) => `http://${host}:${port}/r/${roomId}#key=${key}`;
+export const inviteLink = (base: string, roomId: string, key: string) => `${base}/r/${roomId}#key=${key}`;
 
 // Reads a link from anywhere: pasted by a person, or opened from any website. The link that comes back is rebuilt from its
 // checked parts, so nothing a messenger or a website added to it gets through.

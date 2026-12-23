@@ -36,13 +36,13 @@
         <label class="field">Room name<input name="room" maxlength="60" placeholder="Uses the folder name"></label>
         <button class="primary wide">Start room</button>
         <p class="help">You get an invite link to send. Files like <code>.env</code>, keys and <code>.git</code> are never shared.</p>
-        <p class="help">Friends can join from anywhere. Overprint connects you when you invite the first one.</p>
+        <p class="help">Friends can join from anywhere with the link.</p>
       </form>
       <form id="f-join" role="tabpanel" aria-labelledby="t-join" hidden>
         <label class="field">Invite link<input name="link" spellcheck="false" autocomplete="off" placeholder="Paste the link your friend sent"></label>
         <div class="field"><span id="l-jf">Save the project in</span><button type="button" class="folder" data-for="join" aria-describedby="l-jf"></button></div>
         <button class="primary wide">Join room</button>
-        <p class="help">Your friend needs Overprint open. Overprint connects you to their computer.</p>
+        <p class="help">Your friend needs Overprint open.</p>
       </form>
       <p id="h-err" class="error" role="alert"></p>
       <div class="ready"><span id="h-ready"></span><span><button type="button" class="link" id="h-wizard">Run setup again</button> <button type="button" class="link" id="h-setup">Agents and models</button></span></div>
