@@ -12,9 +12,23 @@ export const el = (tag, props = {}, ...kids) => {
   return n;
 };
 export const store = {
-  get: k => { try { return localStorage.getItem('murmur.' + k); } catch { return null; } },
-  set: (k, v) => { try { localStorage.setItem('murmur.' + k, v); } catch {} },
+  get: k => { try { return localStorage.getItem('overprint.' + k); } catch { return null; } },
+  set: (k, v) => { try { localStorage.setItem('overprint.' + k, v); } catch {} },
 };
+
+// Light, dark, or whatever the system says. The choice stays on this computer; 'theme' fires when the page changes.
+const system = matchMedia('(prefers-color-scheme: dark)'), root = document.documentElement;
+const told = () => document.dispatchEvent(new CustomEvent('theme'));
+system.addEventListener('change', told);
+export const isDark = () => (root.dataset.theme ? root.dataset.theme === 'dark' : system.matches);
+const switches = [];
+export function themeSwitch(box) {
+  const all = [['', 'screen', 'Same as the system'], ['light', 'sun', 'Light'], ['dark', 'moon', 'Dark']].map(([v, i, label]) => el('button', { type: 'button', role: 'radio', 'data-v': v, 'aria-label': label, title: label }, icon(i)));
+  box.setAttribute('role', 'radiogroup'); box.setAttribute('aria-label', 'Theme'); box.classList.add('seg'); box.append(...all);
+  const set = choice(all, 'aria-checked', b => { b.dataset.v ? root.dataset.theme = b.dataset.v : delete root.dataset.theme; store.set('theme', b.dataset.v); for (const s of switches) s(); told(); });
+  const show = () => set(all.find(b => b.dataset.v === (root.dataset.theme ?? '')), false);
+  switches.push(show); show();
+}
 
 // Black or white lettering, whichever reads better on this ink.
 export function textOn(hex) {
@@ -26,7 +40,7 @@ export function textOn(hex) {
 }
 // The color two inks print where they overlap: multiply on light stock, screen on dark.
 export function overprint(a, b) {
-  const dark = matchMedia('(prefers-color-scheme: dark)').matches, v = (h, i) => parseInt(h.slice(i, i + 2), 16) / 255;
+  const dark = isDark(), v = (h, i) => parseInt(h.slice(i, i + 2), 16) / 255;
   return '#' + [1, 3, 5].map(i => Math.round(255 * (dark ? 1 - (1 - v(a, i)) * (1 - v(b, i)) : v(a, i) * v(b, i))).toString(16).padStart(2, '0')).join('');
 }
 export const safeInk = c => (/^#[0-9a-f]{6}$/i.test(c ?? '') ? c : '#6f7d76');
@@ -35,7 +49,8 @@ export const safeInk = c => (/^#[0-9a-f]{6}$/i.test(c ?? '') ? c : '#6f7d76');
 const PATHS = {
   plus: 'M8 3v10M3 8h10', close: 'M4 4l8 8M12 4l-8 8', check: 'M3.5 8.5l3 3 6-7', back: 'M9.5 3.5L5 8l4.5 4.5', down: 'M4 6.5l4 4 4-4',
   gear: 'M2.5 5h6M12 5h1.5M2.5 11H4M7.5 11h6M10.25 3.25v3.5M5.75 9.25v3.5', stop: 'M4.5 4.5h7v7h-7z', leave: 'M9 3H3.5v10H9M7 8h6.5M11 5.5L13.5 8 11 10.5',
-  link: 'M6.5 9.5l3-3M7 5l1.6-1.6a2.8 2.8 0 0 1 4 4L11 9M9 11l-1.6 1.6a2.8 2.8 0 0 1-4-4L5 7', folder: 'M2 4.5h4l1.5 1.5H14v7H2z', plug: 'M6 2.5V5M10 2.5V5M4.5 5h7v2.5a3.5 3.5 0 0 1-7 0zM8 11v2.5',
+  link: 'M6.5 9.5l3-3M7 5l1.6-1.6a2.8 2.8 0 0 1 4 4L11 9M9 11l-1.6 1.6a2.8 2.8 0 0 1-4-4L5 7', folder: 'M2 4.5h4l1.5 1.5H14v7H2z', sun: 'M8 5.25a2.75 2.75 0 1 0 0 5.5 2.75 2.75 0 0 0 0-5.5M8 1.5v1.2M8 13.3v1.2M1.5 8h1.2M13.3 8h1.2M3.4 3.4l.85.85M11.75 11.75l.85.85M12.6 3.4l-.85.85M4.25 11.75l-.85.85', moon: 'M13.2 9.7A5.7 5.7 0 0 1 6.3 2.8a5.6 5.6 0 1 0 6.9 6.9z', screen: 'M2 3.5h12V11H2zM5.5 13.5h5M8 11v2.5',
+  plug: 'M6 2.5V5M10 2.5V5M4.5 5h7v2.5a3.5 3.5 0 0 1-7 0zM8 11v2.5',
 };
 export function icon(name) {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -45,8 +60,8 @@ export function icon(name) {
 }
 
 export async function api(action, body = {}) {
-  const r = await fetch(`/api/${action}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-murmur': '1' }, body: JSON.stringify(body) })
-    .catch(() => { throw new Error('Murmur stopped responding. Quit it and open it again.'); });
+  const r = await fetch(`/api/${action}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-overprint': '1' }, body: JSON.stringify(body) })
+    .catch(() => { throw new Error('Overprint stopped responding. Quit it and open it again.'); });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(sentence(j.error || `Something went wrong (${r.status}).`));
   return j;
@@ -74,11 +89,11 @@ export async function copy(text, done) {
 }
 
 // A native <dialog>: focus trap, Escape and focus return come from the browser.
-export function dialog(title, build, cls = '') {
+export function dialog(title, build, cls = '', mark = null) {
   const back = document.activeElement, d = el('dialog', { className: cls, 'aria-label': title });
   const x = el('button', { type: 'button', className: 'icon', 'aria-label': 'Close', onclick: () => d.close() }, icon('close'));
   const body = el('div', { className: 'd-body' });
-  d.append(el('header', {}, el('h2', { textContent: title }), x), body);
+  d.append(el('header', {}, mark, el('h2', { textContent: title }), x), body);
   d.addEventListener('close', () => { document.body.append($('toast')); d.remove(); if (back?.isConnected) back.focus(); });
   document.body.append(d);
   body.append(...[build(d, body)].flat().filter(Boolean));
@@ -129,6 +144,8 @@ export function keyed(parent, items, key, render) {
 // People get one letter, agents two, so Claude and Codex differ even in the same ink.
 const initials = (name, agent) => { const c = [...(name || '?')]; return c[0].toUpperCase() + (agent ? c[1] ?? '' : ''); };
 export const badge = (name, color, agent) => el('span', { className: agent ? 'who agent' : 'who', ink: safeInk(color), textContent: initials(name, agent), 'aria-hidden': 'true' });
+// Where an agent is typing: a square of its owner's ink, with a name flag when `name` is given.
+export const cursor = (color, name) => el('i', { className: 'cur', ink: safeInk(color), 'aria-hidden': 'true', 'data-name': name });
 export const CLI = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', aider: 'Aider', api: 'API model', custom: 'Custom command' };
 
 // Markdown the agents commonly write, built as DOM nodes: fences, headings, lists, bold, code, links.

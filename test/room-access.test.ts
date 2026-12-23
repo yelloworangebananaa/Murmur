@@ -2,12 +2,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { launch } from '../src/room/agent.ts';
+import { createRoomHub } from '../src/room/hub.ts';
 import { createCrew, type Turn } from '../src/room/crew.ts';
 
-process.env.CODEX_HOME = mkdtempSync(join(tmpdir(), 'murmur-codex-')); // not the developer's own defaults
+process.env.CODEX_HOME = mkdtempSync(join(tmpdir(), 'overprint-codex-')); // not the developer's own defaults
 // Every claude and codex turn leaves the owner's MCP servers, plugins, connectors and hooks out.
 const CLAUDE_ONLY = ['--setting-sources=', '--strict-mcp-config'];
 const CODEX_ONLY = ['--ignore-user-config', '-c', 'features.apps=false', '-c', 'features.plugins=false', '-c', 'features.hooks=false'];
@@ -50,17 +52,24 @@ test('launch: codex keeps the default model and effort from the config it no lon
   assert.deepEqual(launch({ ...def('codex'), model: 'gpt-b', effort: 'low' }).extra.slice(0, 4), ['-m', 'gpt-b', '-c', 'model_reasoning_effort=low']);
 });
 
-test('launch: murmur MCP is pre-approved, and its token is only in the environment', () => {
-  const mcp = { url: 'http://127.0.0.1:7421/mcp', tokenEnv: 'MURMUR_MCP_TOKEN', token: 'secret-token-value' };
+test('launch: overprint MCP is pre-approved, and its token is only in the environment', () => {
+  const mcp = { url: 'http://127.0.0.1:7421/mcp', tokenEnv: 'OVERPRINT_MCP_TOKEN', token: 'secret-token-value' };
   const c = launch(def('claude'), { mcp, resume: 's1' });
-  assert.deepEqual(c.extra.slice(-2), ['--mcp-config={mcpfile}', '--allowedTools=mcp__murmur']);
-  assert.deepEqual(JSON.parse(c.mcpConfig!).mcpServers.murmur, { type: 'http', url: mcp.url, headers: { Authorization: 'Bearer ${MURMUR_MCP_TOKEN}' }, alwaysLoad: true });
+  assert.deepEqual(c.extra.slice(-2), ['--mcp-config={mcpfile}', '--allowedTools=mcp__overprint']);
+  assert.deepEqual(JSON.parse(c.mcpConfig!).mcpServers.overprint, { type: 'http', url: mcp.url, headers: { Authorization: 'Bearer ${OVERPRINT_MCP_TOKEN}' }, alwaysLoad: true });
   assert.equal(c.resume, 's1');
   const x = launch(def('codex'), { mcp });
-  assert.deepEqual(x.extra.slice(-6), ['-c', 'mcp_servers.murmur.url=http://127.0.0.1:7421/mcp', '-c', 'mcp_servers.murmur.bearer_token_env_var=MURMUR_MCP_TOKEN', '-c', 'mcp_servers.murmur.default_tools_approval_mode=approve']);
+  assert.deepEqual(x.extra.slice(-6), ['-c', 'mcp_servers.overprint.url=http://127.0.0.1:7421/mcp', '-c', 'mcp_servers.overprint.bearer_token_env_var=OVERPRINT_MCP_TOKEN', '-c', 'mcp_servers.overprint.default_tools_approval_mode=approve']);
   for (const l of [c, x]) {
-    assert.deepEqual(l.env, { MURMUR_MCP_TOKEN: 'secret-token-value' });
+    assert.deepEqual(l.env, { OVERPRINT_MCP_TOKEN: 'secret-token-value' });
     assert.ok(!JSON.stringify([l.template, l.extra, l.mcpConfig]).includes(mcp.token));
   }
   assert.equal(launch(def('aider'), { mcp }).env, undefined); // no MCP support: nothing to leak
+});
+
+test('a hub whose port is taken says so instead of ending the app', async () => {
+  const other = createServer(); await new Promise<void>(ok => other.listen(0, '127.0.0.1', () => ok()));
+  const port = (other.address() as any).port;
+  await assert.rejects(createRoomHub({ dataDir: mkdtempSync(join(tmpdir(), 'hub-')), port, host: '127.0.0.1' }), { code: 'EADDRINUSE' });
+  other.close();
 });

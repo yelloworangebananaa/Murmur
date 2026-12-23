@@ -37,7 +37,7 @@ test('open sends lane.start with the plan-less payload; full mode needs a worksp
   const h = harness();
   const { sid, A } = await twoLanes(h);
   const st = h.frames('lane.start').find(f => f.d.laneId === A)!;
-  assert.deepEqual([st.dev, st.d.sessionId, st.d.workspaceId, st.d.branch, st.d.mode, st.d.failMode.push], ['dA', sid, 'w', `murmur/${sid}`, 'request', 'closed']);
+  assert.deepEqual([st.dev, st.d.sessionId, st.d.workspaceId, st.d.branch, st.d.mode, st.d.failMode.push], ['dA', sid, 'w', `overprint/${sid}`, 'request', 'closed']);
   assert.equal(await status(h.co.lanes.open('w', bob, 'editor', { title: 'x', mode: 'full' })), 403);
   assert.equal(await status(h.co.lanes.open('w', bob, 'editor', { title: 'x', base: '-evil' })), 400);
   assert.equal(await status(h.co.lanes.open('w', bob, 'editor', { title: 'x', deviceId: 'nope' })), 409);
@@ -46,7 +46,7 @@ test('open sends lane.start with the plan-less payload; full mode needs a worksp
 test('two racing takeovers: exactly one wins, old device revoked, winner gets start with brief and snapshot ref', async () => {
   const h = harness();
   const { sid, A } = await twoLanes(h);
-  h.co.onSnapshot(h.co.lane(A), { ref: `refs/murmur/${sid}/${A}`, commit: 'a'.repeat(40) });
+  h.co.onSnapshot(h.co.lane(A), { ref: `refs/overprint/${sid}/${A}`, commit: 'a'.repeat(40) });
   h.co.lanes.handOff(h.co.lane(A), 'lunch', 'USER: do it');
   const L = h.co.lane(A);
   const rs = await Promise.allSettled([bob, carol].map(u => h.co.lanes.takeover(L, u, { version: L.version, expectedOwner: 'alice' })));
@@ -57,7 +57,7 @@ test('two racing takeovers: exactly one wins, old device revoked, winner gets st
   assert.deepEqual(h.frames('lane.revoke').map(f => [f.dev, f.d.laneId]), [['dA', A]]);
   const winner = h.co.lane(A), st = h.frames('lane.start').filter(f => f.d.laneId === A).at(-1)!;
   assert.equal(st.dev, winner.device_id);
-  assert.equal(st.d.fromRef, `refs/murmur/${sid}/${A}`);
+  assert.equal(st.d.fromRef, `refs/overprint/${sid}/${A}`);
   assert.match(st.d.resumeBrief, /Reason: lunch/);
   assert.equal(await status(() => h.co.lanes.own('dA', A)), 403, 'old device can no longer report');
 });
@@ -147,16 +147,16 @@ test('awaiting_takeover from the node writes a handoff brief once', async () => 
   assert.equal(await status(() => h.co.lanes.report('dA', { laneId: A, status: 'bogus' })), 400);
 });
 
-test('snapshot ref must be this lane\'s own murmur ref; conflict resolve needs an open conflict and an online node', async () => {
+test('snapshot ref must be this lane\'s own overprint ref; conflict resolve needs an open conflict and an online node', async () => {
   const h = harness();
   const { sid, A, B } = await twoLanes(h);
   assert.equal(await status(() => h.co.onSnapshot(h.co.lane(B), { ref: 'refs/heads/release', commit: 'abcdef1' })), 400);
-  assert.equal(await status(() => h.co.onSnapshot(h.co.lane(B), { ref: `refs/murmur/${sid}/${A}`, commit: 'abcdef1' })), 400);
+  assert.equal(await status(() => h.co.onSnapshot(h.co.lane(B), { ref: `refs/overprint/${sid}/${A}`, commit: 'abcdef1' })), 400);
   h.run(`INSERT INTO conflict (id, session_id, path, lane_a, lane_b, ref_a, ref_b, created_at) VALUES ('k', ?, 'p', ?, ?, 'ra', 'rb', 0)`, sid, A, B);
   const k = () => h.co.scope('conflict', 'k').row;
   assert.equal(await status(() => h.co.resolveConflict(k(), 'z')), 400);
   h.co.resolveConflict(k(), 'b');
-  assert.deepEqual(h.frames('conflict.resolve')[0], { dev: 'dB', t: 'conflict.resolve', d: { conflictId: 'k', sessionId: sid, branch: `murmur/${sid}`, path: 'p', fromRef: 'rb' } });
+  assert.deepEqual(h.frames('conflict.resolve')[0], { dev: 'dB', t: 'conflict.resolve', d: { conflictId: 'k', sessionId: sid, branch: `overprint/${sid}`, path: 'p', fromRef: 'rb' } });
   assert.equal(k().resolution, 'keep b (bob)');
   assert.equal(await status(() => h.co.conflictResolved('dC', { conflictId: 'k' })), 403);
   h.co.conflictResolved('dB', { conflictId: 'k', commit: 'c' });
@@ -176,7 +176,7 @@ test('listApprovals expires overdue approvals itself', async () => {
 test('in-memory overlap, merge-check and wake state is pruned once lanes stop', async () => {
   const h = harness();
   const { sid, A, B } = await twoLanes(h);
-  for (const [L, c] of [[A, 'a'], [B, 'b']]) h.co.onSnapshot(h.co.lane(L), { ref: `refs/murmur/${sid}/${L}`, commit: c.repeat(40) });
+  for (const [L, c] of [[A, 'a'], [B, 'b']]) h.co.onSnapshot(h.co.lane(L), { ref: `refs/overprint/${sid}/${L}`, commit: c.repeat(40) });
   for (const L of [A, B]) h.co.onDiff(h.co.lane(L), [{ path: 'x.ts', added: 1, removed: 0 }]);
   h.co.tool(h.co.lane(A), 'send_message', { to: `lane:${B}`, body: 'hi' });
   h.co.bufferEvents(h.co.lane(A), [{ k: 'assistant.delta', text: 'x' }]);

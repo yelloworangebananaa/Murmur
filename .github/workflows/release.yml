@@ -1,4 +1,4 @@
-# Push a tag like v0.2.0 (the same version as package.json) to build and publish the app for every system.
+# Push a tag like v1.0.0 (the same version as package.json) to build and publish the app for every system.
 name: release
 on:
   push: { tags: ['v*'] }
@@ -13,10 +13,10 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: mac-arm64, os: macos-26, args: --mac --arm64, program: dist/mac-arm64/Murmur.app/Contents/MacOS/Murmur }
-          - { name: mac-x64, os: macos-26-intel, args: --mac --x64, program: dist/mac/Murmur.app/Contents/MacOS/Murmur }
-          - { name: windows-x64, os: windows-2025, args: --win --x64, program: dist/win-unpacked/Murmur.exe }
-          - { name: linux-x64, os: ubuntu-24.04, args: --linux --x64, program: /opt/Murmur/murmur }
+          - { name: mac-arm64, os: macos-26, args: --mac --arm64, program: dist/mac-arm64/Overprint.app/Contents/MacOS/Overprint }
+          - { name: mac-x64, os: macos-26-intel, args: --mac --x64, program: dist/mac/Overprint.app/Contents/MacOS/Overprint }
+          - { name: windows-x64, os: windows-2025, args: --win --x64, program: dist/win-unpacked/Overprint.exe }
+          - { name: linux-x64, os: ubuntu-24.04, args: --linux --x64, program: /opt/Overprint/overprint }
     name: build ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -32,7 +32,7 @@ jobs:
       - run: npm run dist -- ${{ matrix.args }}
       - name: Check the signature
         if: runner.os == 'macOS'
-        run: codesign --verify --deep --strict --verbose=2 dist/mac*/Murmur.app
+        run: codesign --verify --deep --strict --verbose=2 dist/mac*/Overprint.app
       - name: Install the package
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y ./dist/*.deb
@@ -41,18 +41,18 @@ jobs:
       - name: Try the AppImage as well
         if: runner.os == 'Linux'
         continue-on-error: true # a runner without FUSE is no reason to hold the release back
-        run: xvfb-run -a node desktop/smoke.mjs dist/Murmur-*.AppImage
+        run: xvfb-run -a node desktop/smoke.mjs dist/Overprint-*.AppImage
       - uses: actions/upload-artifact@v7
         with: { name: 'smoke-${{ matrix.name }}', path: smoke.png, retention-days: 7 }
       - uses: actions/upload-artifact@v7
         with:
           name: app-${{ matrix.name }}
           path: |
-            dist/Murmur-*.dmg
-            dist/Murmur-*.zip
-            dist/Murmur-*.exe
-            dist/Murmur-*.AppImage
-            dist/Murmur-*.deb
+            dist/Overprint-*.dmg
+            dist/Overprint-*.zip
+            dist/Overprint-*.exe
+            dist/Overprint-*.AppImage
+            dist/Overprint-*.deb
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -71,12 +71,10 @@ jobs:
       - name: Check that every file is there and add checksums
         working-directory: files
         run: |
-          V=${GITHUB_REF_NAME#v}
-          sha256sum "Murmur-$V-mac-arm64.dmg" "Murmur-$V-mac-arm64.zip" "Murmur-$V-mac-x64.dmg" "Murmur-$V-mac-x64.zip" \
-            "Murmur-$V-windows-x64.exe" "Murmur-$V-linux-x64.AppImage" "Murmur-$V-linux-x64.deb" | tee SHA256SUMS.txt
+          sha256sum "Overprint-mac-arm64.dmg" "Overprint-mac-arm64.zip" "Overprint-mac-x64.dmg" "Overprint-mac-x64.zip" \
+            "Overprint-windows-x64.exe" "Overprint-linux-x64.AppImage" "Overprint-linux-x64.deb" | tee SHA256SUMS.txt
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sed "s/VERSION/${GITHUB_REF_NAME#v}/g" desktop/release-notes.md > notes.md
-          gh release create "$GITHUB_REF_NAME" files/* media/murmur-launch.mp4 --verify-tag --title "Murmur ${GITHUB_REF_NAME#v}" --notes-file notes.md
+          gh release create "$GITHUB_REF_NAME" files/* media/overprint-launch.mp4 --verify-tag --title "Overprint ${GITHUB_REF_NAME#v}" --notes-file desktop/release-notes.md

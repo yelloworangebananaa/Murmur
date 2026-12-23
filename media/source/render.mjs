@@ -15,7 +15,7 @@ const width = +arg('width', mode === 'sheet' ? 480 : 1920), height = Math.round(
 const workers = mode === 'film' ? +arg('workers', 3) : 1
 if (!out) throw new Error('--out is required')
 const CHROME = process.env.CHROME || { darwin: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', win32: 'C:/Program Files/Google/Chrome/Application/chrome.exe' }[process.platform] || 'google-chrome'
-const tmp = mkdtempSync(join(arg('tmp', tmpdir()), 'murmur-film-'))
+const tmp = mkdtempSync(join(arg('tmp', tmpdir()), 'overprint-film-'))
 const run = (args, stdin) => { const p = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args], { stdio: [stdin ? 'pipe' : 'ignore', 'inherit', 'inherit'] }); p.stdin?.on('error', () => {}); return { p, done: new Promise((ok, no) => p.on('exit', (c) => (c ? no(new Error('ffmpeg ' + c)) : ok()))) } }
 const raw = ['-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${width}x${height}`, '-r', String(FPS), '-i', '-']
 const bt709 = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv']

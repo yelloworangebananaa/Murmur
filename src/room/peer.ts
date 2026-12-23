@@ -1,4 +1,4 @@
-// Murmur peer: runs on every computer. Serves the local UI (127.0.0.1 only), keeps a local folder in live
+// Overprint peer: runs on every computer. Serves the local UI (127.0.0.1 only), keeps a local folder in live
 // sync with the room (file by file, so nobody re-downloads the whole project), and runs this computer's agents.
 import { createServer, type IncomingMessage } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -27,7 +27,7 @@ const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.j
 // Worked out only when nobody passes `assets`: a bundled desktop app has no import.meta.url to resolve these from.
 const ownAssets = () => ({ web: fileURLToPath(new URL('./web/', import.meta.url)), hl: fileURLToPath(import.meta.resolve('@highlightjs/cdn-assets/es/highlight.min.js')) }); // hl: syntax colors in the code view
 // Parts of the app that load on first use; tests pass fakes.
-const PARTS = { providers: () => import('./providers.ts'), api: () => import('./api.ts'), clis: () => import('./clis.ts') };
+const PARTS = { providers: () => import('./providers.ts'), api: () => import('./api.ts'), clis: () => import('./clis.ts'), needs: () => import('./needs.ts') };
 type Parts = { [K in keyof typeof PARTS]: () => Promise<any> };
 const REPLY_MS = 15_000;
 
@@ -43,7 +43,7 @@ const lanIp = () => {
 
 // Native "choose folder" dialog per OS. Prints the chosen path; non-zero exit when cancelled.
 export function folderDialog(os = process.platform): string[][] {
-  if (os === 'darwin') return [['osascript', '-e', 'POSIX path of (choose folder with prompt "Choose a folder for Murmur")']];
+  if (os === 'darwin') return [['osascript', '-e', 'POSIX path of (choose folder with prompt "Choose a folder for Overprint")']];
   if (os === 'win32') return [['powershell', '-NoProfile', '-STA', '-Command', "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; if ($d.ShowDialog() -eq 'OK') { $d.SelectedPath } else { exit 1 }"]];
   return [['zenity', '--file-selection', '--directory'], ['kdialog', '--getexistingdirectory']];
 }
@@ -126,26 +126,33 @@ export async function createPeer(o: { home: string; port?: number; hubPort?: num
       const { runApiTurn } = await parts.api();
       if (stopped) return;
       run = runApiTurn({ provider: { style: p.style, baseUrl: p.baseUrl, key: p.key }, model: i.agent.model, prompt: i.prompt, cwd: i.cwd, history: i.history, fullAccess: i.agent.fullAccess,
-        teamTools: TEAM_TOOLS, callTeam: i.team!.call, onOut: (k: 'agent' | 'tool' | 'error', t: string) => i.onOut(k, hide(t, p.key)) });
+        teamTools: TEAM_TOOLS, callTeam: i.team!.call, onOut: (k: 'agent' | 'tool' | 'error', t: string) => i.onOut(k, hide(t, p.key)), onLive: i.onLive });
       await run!.done;
     })().catch(e => { throw new Error(hide(e.message, p?.key)); });
     return { done, stop() { stopped = true; run?.stop(); } };
   };
   const mcp = createMcp();
   const room = () => ({ name: roomName, me: conf.name, peers: presence.peers, agents: presence.agents, feed, cwd: root, board });
-  const crew = createCrew({ turn: i => i.agent.cli === 'api' ? apiTurn(i) : runTurn(i), send: toHub, room, op: (id, op) => ask(op, id),
+  const crew = createCrew({ turn: i => i.agent.cli === 'api' ? apiTurn(i) : runTurn(i), send: toHub, room, op: (id, op) => ask(op, id), shares: p => disk?.shares(p) ?? false,
     team(a, hops) {
       const call = teamCall({ me: a, view: room, op: op => crew.act(a.id, op), say: text => toHub({ t: 'feed', agentId: a.id, kind: 'agent', text, hops }) });
       if (a.cli === 'api') return { call, close() {} };
       const { token, close } = mcp.open(call);
       return { call, close, mcp: { url: `${url()}/mcp`, tokenEnv: MCP_TOKEN_ENV, token } };
     } });
+  // A note for the person at this computer only. The room's history does not have it, so it is added to that again.
+  const notes: Ev[] = [];
+  function tell(text: string) {
+    const ev: Ev = { id: newId(), at: Date.now(), kind: 'note', from: 'overprint', fromKind: 'system', text };
+    notes.push(ev); feed.push(ev); toUi({ t: 'feed', ev });
+  }
+  const unread = (e: Error) => tell(`Overprint cannot read the project folder, so nothing is shared right now (${e.message}). Check that the folder is still there, then open the room again.`);
   function openFolder(folder: string, id: string) {
     disk?.close();
-    const d = disk = fsDisk(folder, id);
+    const d = disk = fsDisk(folder, id, tell);
     root = d.root;
     const s = sync = folderSync(d, { send: toHub, emit: toUi, who: () => ({ agent: crew.busy(), name: conf.name, color: myColor }) });
-    d.watch(paths => { void s.local(paths); });
+    d.watch(paths => { s.local(paths).catch(unread); });
   }
 
   // ---------------- hub connection ----------------
@@ -172,13 +179,14 @@ export async function createPeer(o: { home: string; port?: number; hubPort?: num
         if (m.t === 'file') s.remote(m);
         else if (m.t === 'synced') {
           connected = true;
-          s.synced().then(() => { if (ws !== sock) return; crew.publish(); ready = true; crew.board(board, true); sendState(); });
+          s.synced().then(() => { if (ws !== sock) return; crew.publish(); ready = true; crew.board(board, true); sendState(); }).catch(unread);
         }
         else if (m.t === 'board') { board = m.board; toUi(m); if (ready) crew.board(board); }
         else if (m.t === 'reply') waiting.get(m.rid)?.(m);
-        else if (m.t === 'history') { feed = m.feed; sendState(); }
+        else if (m.t === 'history') { feed = [...m.feed, ...notes]; sendState(); }
         else if (m.t === 'feed') { feed.push(m.ev); if (feed.length > 300) feed.shift(); toUi(m); }
-        else if (m.t === 'presence') { presence = { peers: m.peers, agents: m.agents, maxHops: m.maxHops }; toUi({ t: 'presence', ...presence }); }
+        else if (m.t === 'live') toUi(m);
+        else if (m.t === 'presence') { const first = !presence.peers.length; presence = { peers: m.peers, agents: m.agents, maxHops: m.maxHops }; toUi({ t: 'presence', ...presence }); if (first) sendState(); }
         else if (m.t === 'wake') crew.wake(m.agentId, { from: m.from, text: m.text, hops: m.hops, seq: m.seq, as: m.as });
       });
     });
@@ -186,7 +194,7 @@ export async function createPeer(o: { home: string; port?: number; hubPort?: num
   const state = () => ({ t: 'state', me: { id: conf.peerId, name: conf.name ?? '', color: myColor }, presets: PRESETS, cwd: process.cwd(), os: process.platform,
     last: !inRoom && conf.room ? { name: conf.room.name ?? '', folder: conf.room.folder, hosted: !!conf.room.hosted } : null,
     run: inRoom ? runSteps(root) : [],
-    room: inRoom && conf.room ? { name: roomName, invite: conf.room.invite, folder: conf.room.folder, hosted: !!conf.room.hosted, connected, denied, maxHops: presence.maxHops } : null,
+    room: inRoom && conf.room ? { name: roomName, invite: conf.room.invite, folder: conf.room.folder, hosted: !!conf.room.hosted, connected: connected && presence.peers.length > 0, denied, maxHops: presence.maxHops } : null,
     peers: presence.peers, agents: presence.agents, mine: crew.list().map(a => ({ ...a, providerId: crew.get(a.id)?.providerId })), access: Object.fromEntries(conf.agents.map(a => [a.id, !!a.fullAccess])), files: sync?.paths() ?? [], feed, board,
     providers: providers.list().map(({ id, name, style, baseUrl, hasKey }) => ({ id, name, style, baseUrl, hasKey })), vault: vault.kind });
   const sendState = () => toUi(state());
@@ -203,9 +211,10 @@ export async function createPeer(o: { home: string; port?: number; hubPort?: num
     clearTimeout(retry);
     crew.clear();
     const s = ws; ws = null; s?.close();
+    sync?.offline(); // a change still on its way must not reach the next room
     disk?.close();
     drop();
-    inRoom = false; connected = ready = false; board = noBoard(); feed = []; presence = { peers: [], agents: [] }; roomName = ''; denied = ''; ch = null;
+    inRoom = false; connected = ready = false; board = noBoard(); feed = []; notes.length = 0; presence = { peers: [], agents: [] }; roomName = ''; denied = ''; ch = null;
   }
   async function ensureHub() {
     const open = (port: number) => createRoomHub({ dataDir: join(o.home, 'hub'), port, host: o.hubHost ?? '0.0.0.0' });
@@ -229,8 +238,8 @@ export async function createPeer(o: { home: string; port?: number; hubPort?: num
   // Provider actions: an error must never carry the key.
   const keySafe = async <T>(key: unknown, fn: () => Promise<T> | T) => { try { return await fn(); } catch (e: any) { throw new Error(hide(e.message, typeof key === 'string' ? key : undefined)); } };
   // The key rides in the #fragment, which browsers never send to a server, so opening the link cannot leak it.
-  const inviteFor = (port: number, id: string, key: string) => `http://${o.publicHost ?? process.env.MURMUR_PUBLIC_HOST ?? lanIp()}:${port}/r/${id}#key=${key}`;
-  const defaultFolder = (name: string) => join(homedir(), 'Murmur', name.replace(/[^A-Za-z0-9 _-]/g, '').trim() || 'room');
+  const inviteFor = (port: number, id: string, key: string) => `http://${o.publicHost ?? process.env.OVERPRINT_PUBLIC_HOST ?? lanIp()}:${port}/r/${id}#key=${key}`;
+  const defaultFolder = (name: string) => join(homedir(), 'Overprint', name.replace(/[^A-Za-z0-9 _-]/g, '').trim() || 'room');
 
   // ---------------- local API (this computer only) ----------------
   const api: Record<string, (b: any) => Promise<unknown> | unknown> = {
@@ -276,10 +285,12 @@ export async function createPeer(o: { home: string; port?: number; hubPort?: num
       online(); toHub({ t: 'lead', agentId: b.id });
     },
     addAgent(b) {
-      const name = agentName(b.name), isApi = b.cli === 'api';
+      const isApi = b.cli === 'api', taken = () => presence.agents.some(a => a.name.toLowerCase() === name.toLowerCase());
+      let name = agentName(b.name);
       const cmd = isApi ? '' : b.cli === 'custom' ? sanitize(b.cmd, 500) : Object.hasOwn(PRESETS, b.cli) ? PRESETS[b.cli] : '';
       if (!name || (!cmd && !isApi)) throw new Error('agent needs a name (letters, numbers, - or _) and a CLI');
-      if (presence.agents.some(a => a.name.toLowerCase() === name.toLowerCase())) throw new Error(`there is already an agent called ${name}`);
+      if (b.numbered) for (let base = name, i = 2; taken(); i++) name = base + i; // nobody typed this name, so take the next free one
+      if (taken()) throw new Error(`there is already an agent called ${name}`);
       const d = { id: newId(), name, cli: b.cli as string, cmd, ...(isApi ? pickApi(b) : pickModel(b)), fullAccess: b.fullAccess === true };
       conf.agents.push(d); saveConf(); crew.load(conf.agents); crew.publish();
     },
@@ -313,14 +324,17 @@ export async function createPeer(o: { home: string; port?: number; hubPort?: num
     providerModels: b => keySafe(b.key || (b.id && providers.get(String(b.id))?.key), async () => ({ models: await providers.models(b.baseUrl ? b : String(b.id)) })),
     async localModels() { return { servers: await providers.local() }; },
     async clis() { return { clis: await (await parts.clis()).cliStatus() }; },
-    // Installs or logs in one CLI. Progress goes to the page as `setup` messages.
+    async needs() { return { needs: await (await parts.needs()).needs() }; },
+    // Installs or logs in one CLI, or one of the wizard's other needs. Progress goes to the page as `setup` messages.
     async setupCli(b) {
       const cli = String(b.cli);
       if (b.what !== 'install' && b.what !== 'login') throw new Error('unknown setup step');
       if (setup) throw new Error('another setup is still running');
       setup = { stop() {} }; // taken before the first await, so two clicks cannot start two
       let run: { done: Promise<{ ok: boolean; error?: string }>; stop(): void }, m: any;
-      try { m = await parts.clis(); run = m.runSetup(cli, b.what, (line: string) => toUi({ t: 'setup', cli, line: sanitize(line, 2000) })); } catch (e) { setup = null; throw e; }
+      try { m = await parts.clis();
+        const say = (line: string) => toUi({ t: 'setup', cli, line: sanitize(line, 2000) });
+        run = ['ollama', 'model', 'tailscale'].includes(cli) ? (await parts.needs()).runNeed(cli, say) : m.runSetup(cli, b.what, say); } catch (e) { setup = null; throw e; }
       setup = run;
       const end = (r: { ok: boolean; error?: string }) => { setup = null; toUi({ t: 'setup', cli, done: true, ok: r.ok, ...(r.error ? { error: r.error } : {}) }); };
       run.done.then(async r => { if (r.ok) await m.fixPath?.(); end(r); }).catch(e => end({ ok: false, error: e.message })); // a new CLI may sit in a folder that was not on PATH before
@@ -341,7 +355,7 @@ export async function createPeer(o: { home: string; port?: number; hubPort?: num
     try {
       if (url.pathname === '/mcp') return await mcp.handle(req, res); // agents on this computer; their turn's token is the pass
       if (req.method === 'POST' && url.pathname.startsWith('/api/')) {
-        if (req.headers['x-murmur'] !== '1') return json(403, { error: 'missing header' });
+        if (req.headers['x-overprint'] !== '1') return json(403, { error: 'missing header' });
         const act = url.pathname.slice(5), fn = Object.hasOwn(api, act) ? api[act] : undefined;
         if (!fn) return json(404, { error: 'no such action' });
         let body = '';
@@ -367,6 +381,7 @@ export async function createPeer(o: { home: string; port?: number; hubPort?: num
   });
   const url = () => `http://127.0.0.1:${(server.address() as any).port}`;
   const wss = new WebSocketServer({ server, path: '/ws' });
+  wss.on('error', () => {}); // see hub.ts
   wss.on('connection', (c, req) => {
     if (!localHost(req) || !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(req.headers.origin ?? '')) return c.close();
     ui.add(c); c.send(JSON.stringify(state()));
@@ -376,7 +391,7 @@ export async function createPeer(o: { home: string; port?: number; hubPort?: num
   await new Promise<void>((ok, bad) => { server.once('error', bad); server.listen(o.port ?? ROOM_UI_PORT, '127.0.0.1', () => ok()); });
 
   // No auto-resume: a restart opens the home screen, which offers to rejoin the last room. Auto-entering it
-  // showed an old project's chat when you started Murmur for a different one.
+  // showed an old project's chat when you started Overprint for a different one.
 
   return {
     url: url(),

@@ -1,4 +1,4 @@
-"""Original soundtrack and sound design for the Murmur launch film, synthesized from nothing.
+"""Original soundtrack and sound design for the Overprint launch film, synthesized from nothing.
 
 Every ink is a voice: blue is a low pluck, pink a marimba, yellow a bell, teal an organ, orange a stab.
 They arrive one by one, trip over each other, then lock into one groove at the drop.

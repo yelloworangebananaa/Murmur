@@ -1,4 +1,4 @@
-# Murmur launch film: source
+# Overprint launch film: source
 
 49 seconds, 1920x1080, 60 fps, 120 BPM (one beat is exactly 30 frames).
 
@@ -23,7 +23,7 @@ node render.mjs film --out /tmp/film.mkv --samples 16 --workers 3   # about 3 to
 # Two passes, to stay under 25 MB
 V="-c:v libx264 -preset slower -b:v 3700k -maxrate 12M -bufsize 16M -pix_fmt yuv420p -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv"
 ffmpeg -y -i /tmp/film.mkv $V -pass 1 -passlogfile /tmp/film -an -f null /dev/null
-ffmpeg -y -i /tmp/film.mkv -i /tmp/score.wav $V -pass 2 -passlogfile /tmp/film -c:a aac -b:a 192k -movflags +faststart ../murmur-launch.mp4
+ffmpeg -y -i /tmp/film.mkv -i /tmp/score.wav $V -pass 2 -passlogfile /tmp/film -c:a aac -b:a 192k -movflags +faststart ../overprint-launch.mp4
 ```
 
 (In zsh, write `${=V}` instead of `$V`.)
@@ -33,7 +33,7 @@ Poster:
 ```sh
 node render.mjs still --from 2664 --samples 32 --out /tmp/poster.png
 ffmpeg -y -i /tmp/poster.png -vf palettegen=max_colors=256 /tmp/pal.png
-ffmpeg -y -i /tmp/poster.png -i /tmp/pal.png -lavfi paletteuse=dither=none ../launch-poster.png
+ffmpeg -y -i /tmp/poster.png -i /tmp/pal.png -lavfi paletteuse=dither=none /tmp/launch-poster.png
 ```
 
 README preview, three shots cut together (needs `img2webp` from the `webp` package):

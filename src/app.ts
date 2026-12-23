@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// murmur app: the one command people run. Hosts the team hub (on the machine that hosts) and runs
+// overprint app: the one command people run. Hosts the team hub (on the machine that hosts) and runs
 // this computer's node; everything after that happens in the browser by clicking.
 //   npm start                  first run asks: paste an invite link to join, or Enter to host
 //   npm start -- <invite link> join a team without the question
@@ -10,20 +10,20 @@ import { hostname, networkInterfaces } from 'node:os';
 import { createInterface } from 'node:readline/promises';
 import { createHub } from './hub/server.ts';
 import { createNode } from './node/daemon.ts';
-import { murmurHome, readConfig, updateConfig, postJson as post } from './node/config.ts';
+import { overprintHome, readConfig, updateConfig, postJson as post } from './node/config.ts';
 import { HUB_PORT } from './shared.ts';
 
-const e = process.env, home = murmurHome();
+const e = process.env, home = overprintHome();
 mkdirSync(home, { recursive: true });
 let config = readConfig(home);
 // Replaces the whole file on purpose: joining another team or a dead pairing starts from a clean config.
 const save = (c: any) => { config = updateConfig(home, () => c); };
-const say = (s: string) => console.log(`murmur: ${s}`);
+const say = (s: string) => console.log(`overprint: ${s}`);
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 function openBrowser(url: string) {
   console.log(`\n  Open ${url}\n`);
-  if (e.MURMUR_NO_OPEN || !process.stdout.isTTY) return;
+  if (e.OVERPRINT_NO_OPEN || !process.stdout.isTTY) return;
   const [cmd, args] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]];
   execFile(cmd, args, () => {}); // best effort; the printed link is the fallback
 }
@@ -36,10 +36,10 @@ const lanIp = () => {
 
 // ---- decide: join someone's hub, or host one here ----
 let joining: { hubUrl: string; then: string } | null = null;
-let answer = process.argv[2] ?? e.MURMUR_JOIN;
+let answer = process.argv[2] ?? e.OVERPRINT_JOIN;
 if (answer === undefined && !config.hubUrl && process.stdin.isTTY) {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
-  answer = (await rl.question('\nPaste a Murmur invite link to join a team, or press Enter to host a new team on this computer:\n> ')).trim();
+  answer = (await rl.question('\nPaste an Overprint invite link to join a team, or press Enter to host a new team on this computer:\n> ')).trim();
   rl.close();
 }
 if (answer) {
@@ -53,11 +53,11 @@ if (answer) {
 // ---- host ----
 let hub: Awaited<ReturnType<typeof createHub>> | null = null;
 if (!joining && (!config.hubUrl || config.hosted)) {
-  const port = Number(e.MURMUR_PORT ?? HUB_PORT);
+  const port = Number(e.OVERPRINT_PORT ?? HUB_PORT);
   // Teammates on other machines must reach this hub, so listen on the LAN unless told otherwise.
-  const host = e.MURMUR_HOST ?? '0.0.0.0';
-  const publicUrl = (e.MURMUR_PUBLIC_URL ?? `http://${host === '0.0.0.0' ? lanIp() : host}:${port}`).replace(/\/$/, '');
-  hub = await createHub({ dataDir: e.MURMUR_DATA ?? join(home, 'hub'), port, host, publicUrl });
+  const host = e.OVERPRINT_HOST ?? '0.0.0.0';
+  const publicUrl = (e.OVERPRINT_PUBLIC_URL ?? `http://${host === '0.0.0.0' ? lanIp() : host}:${port}`).replace(/\/$/, '');
+  hub = await createHub({ dataDir: e.OVERPRINT_DATA ?? join(home, 'hub'), port, host, publicUrl });
   say(`hub running at ${publicUrl} (teammates open their invite links against this address)`);
   // Same hub, new LAN address: keep this computer's pairing.
   if (config.hubUrl !== publicUrl) save(config.hosted ? { ...config, hubUrl: publicUrl } : { hubUrl: publicUrl, hosted: true, bindings: {} });
@@ -90,6 +90,6 @@ if (!config.deviceToken) {
 }
 
 // ---- run this computer's node ----
-const node = await createNode({ home, hubUrl, port: e.MURMUR_NODE_PORT ? Number(e.MURMUR_NODE_PORT) : undefined });
+const node = await createNode({ home, hubUrl, port: e.OVERPRINT_NODE_PORT ? Number(e.OVERPRINT_NODE_PORT) : undefined });
 say(`running. Keep this window open while you work; press Ctrl+C to stop.`);
 for (const sig of ['SIGINT', 'SIGTERM'] as const) process.once(sig, async () => { await node.close(); await hub?.close(); process.exit(0); });

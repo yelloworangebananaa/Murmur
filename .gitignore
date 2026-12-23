@@ -1,9 +1,10 @@
 node_modules/
 .superpowers/
+.overprint/
 .murmur/
 graphify-out/
 *.db
-murmur-data/
+overprint-data/
 *.db-shm
 *.db-wal
 .DS_Store

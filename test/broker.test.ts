@@ -28,7 +28,7 @@ test('no hub: gated calls denied, ungated pass', async () => {
 });
 
 test('hub 4xx denies with its message; 5xx and unreachable follow failMode', async () => {
-  assert.deepEqual(await createBroker(async () => { throw Object.assign(new Error('lane revoked'), { status: 403 }); }).pretool(lane, write), { decision: 'deny', reason: 'Murmur: lane revoked' });
+  assert.deepEqual(await createBroker(async () => { throw Object.assign(new Error('lane revoked'), { status: 403 }); }).pretool(lane, write), { decision: 'deny', reason: 'Overprint: lane revoked' });
   const down = createBroker(async () => { throw httpErr(503); });
   assert.equal((await down.pretool(lane, write))?.decision, 'allow'); // files fail open
   assert.equal((await down.pretool(lane, push))?.decision, 'deny'); // push fails closed
@@ -55,7 +55,7 @@ test('pending → teammate allows with matching hash; decision is single use', a
   b.decided({ approvalId: 'A1', laneId: 'OTHER', decision: 'allow', argsHash: argsHash(write.tool_name, write.tool_input) }); // wrong lane: ignored
   b.decided({ approvalId: 'A1', laneId: 'L1', decision: 'allow', argsHash: argsHash(write.tool_name, write.tool_input) });
   b.decided({ approvalId: 'A1', laneId: 'L1', decision: 'deny', argsHash: argsHash(write.tool_name, write.tool_input) });
-  assert.deepEqual(await p, { decision: 'allow', reason: 'Murmur: approved by a teammate' });
+  assert.deepEqual(await p, { decision: 'allow', reason: 'Overprint: approved by a teammate' });
 });
 
 test('pending → approval for other arguments is a deny', async () => {
@@ -63,7 +63,7 @@ test('pending → approval for other arguments is a deny', async () => {
   const p = b.pretool(lane, write);
   await tick();
   b.decided({ approvalId: 'A1', laneId: 'L1', decision: 'allow', argsHash: 'not-the-hash' });
-  assert.deepEqual(await p, { decision: 'deny', reason: 'Murmur: approval does not match these arguments' });
+  assert.deepEqual(await p, { decision: 'deny', reason: 'Overprint: approval does not match these arguments' });
 });
 
 test('pending → nobody decides in time: deny', async () => {
@@ -73,7 +73,7 @@ test('pending → nobody decides in time: deny', async () => {
     const p = b.pretool(lane, write);
     await tick();
     mock.timers.tick(APPROVAL_MS);
-    assert.deepEqual(await p, { decision: 'deny', reason: 'Murmur: approval timed out after 120 s' });
+    assert.deepEqual(await p, { decision: 'deny', reason: 'Overprint: approval timed out after 120 s' });
   } finally { mock.timers.reset(); }
 });
 
@@ -82,5 +82,5 @@ test('pending → node shuts down: deny', async () => {
   const p = b.pretool(lane, write);
   await tick();
   b.close();
-  assert.deepEqual(await p, { decision: 'deny', reason: 'Murmur node shutting down' });
+  assert.deepEqual(await p, { decision: 'deny', reason: 'Overprint node shutting down' });
 });

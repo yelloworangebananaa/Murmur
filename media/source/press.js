@@ -1,7 +1,10 @@
 // The press. Every ink is one plate: a single channel of a 2D canvas that holds coverage (0..255).
 // The shader then prints all plates on the stock with real multiply (or screen), halftone,
 // misregistration, paper tooth and ink dropouts. Sub-frames are averaged in linear light for motion blur.
-export const W = 1920, H = 1080
+// The launch film (media/source) and the website both print with it.
+export let W = 1920, H = 1080
+/** Size of the sheet in drawing units. The film keeps 1920 x 1080; the website follows the window. */
+export const setStage = (w, h) => { W = w; H = h }
 export const HEX = { stock: '#F4F6F5', green: '#12493A', key: '#17211C', blue: '#2F5FD0', pink: '#FF5C9E', yellow: '#FFC917', teal: '#00A19B', orange: '#FF7A2E', violet: '#8A5BD6', red: '#E2382F', lime: '#8CC63E' }
 export const PLATES = ['blue', 'pink', 'yellow', 'teal', 'orange', 'violet', 'green', 'key', 'red']
 const N = PLATES.length
@@ -54,9 +57,9 @@ const FRAG = `#version 300 es
 precision highp float;
 uniform sampler2D uP0,uP1,uP2,uN;
 uniform vec3 uInk[${N}]; uniform mat3 uH[${N}]; uniform vec3 uPaper,uBg; uniform vec2 uJit,uRes;
-uniform vec4 uTex; uniform float uCell,uMottle,uScreen,uClip,uRough; uniform int uSheets; uniform mat3 uS[8];
+uniform vec2 uF; uniform vec4 uTex; uniform float uCell,uMottle,uScreen,uClip,uRough; uniform int uSheets; uniform mat3 uS[8];
 out vec4 o;
-const vec2 F=vec2(${W}.,${H}.);
+#define F uF
 float dots(vec2 p,float a,float cov,float cell){
   float c=cos(a),s=sin(a); vec2 q=mat2(c,-s,s,c)*p/cell*6.28318;
   float v=.5+.25*(cos(q.x)+cos(q.y));
@@ -105,16 +108,15 @@ void main(){
   o=vec4(pow(col,vec3(2.2)),1.);
 }`
 const RESOLVE = `#version 300 es
-precision highp float; uniform sampler2D uA; uniform vec2 uRes; out vec4 o;
-void main(){ vec2 uv=gl_FragCoord.xy/uRes; o=vec4(pow(texture(uA,vec2(uv.x,1.-uv.y)).rgb,vec3(1./2.2)),1.); }`
+precision highp float; uniform sampler2D uA; uniform vec2 uRes; uniform float uFlip; out vec4 o;
+void main(){ vec2 uv=gl_FragCoord.xy/uRes; o=vec4(pow(texture(uA,vec2(uv.x,mix(uv.y,1.-uv.y,uFlip))).rgb,vec3(1./2.2)),1.); }`
 const VERT = `#version 300 es
 void main(){ vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2); gl_Position=vec4(p*2.-1.,0.,1.); }`
 
 export class Press {
   constructor(width, ss = 1) {
-    this.w = width; this.h = Math.round((width * 9) / 16); this.ss = ss
-    this.c = [0, 1, 2].map(() => { const c = new OffscreenCanvas(this.w * ss, this.h * ss); return c.getContext('2d', { alpha: false }) })
-    const cv = (this.cv = document.createElement('canvas')); cv.width = this.w; cv.height = this.h
+    this.ss = ss; this.c = [0, 1, 2].map(() => new OffscreenCanvas(1, 1).getContext('2d', { alpha: false }))
+    const cv = (this.cv = document.createElement('canvas'))
     const gl = (this.gl = cv.getContext('webgl2', { antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' }))
     gl.getExtension('EXT_color_buffer_float'); gl.getExtension('EXT_float_blend')
     const prog = (fs) => {
@@ -131,12 +133,19 @@ export class Press {
     const f = [oct(512, 1), oct(256, 2), oct(256, 3), oct(8, 4), oct(16, 5), oct(48, 6), oct(96, 7)]
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const k = (y * S + x) * 4; d[k] = 255 * (f[0](x, y) * 0.6 + f[1](x, y) * 0.4); d[k + 1] = 255 * f[2](x, y); d[k + 2] = 255 * (f[3](x, y) * 0.6 + f[4](x, y) * 0.4); d[k + 3] = 255 * (f[5](x, y) * 0.6 + f[6](x, y) * 0.4) }
     this.noise = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.noise); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, S, S, 0, gl.RGBA, gl.UNSIGNED_BYTE, d); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
-    this.acc = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.acc); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, this.w, this.h, 0, gl.RGBA, gl.FLOAT, null); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+    this.acc = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.acc); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
     this.fbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.acc, 0)
-    this.px = new Uint8Array(this.w * this.h * 4)
+    this.size(width)
+  }
+  /** Prints `width` px wide, in the shape of the stage. */
+  size(width) {
+    const gl = this.gl; this.w = this.cv.width = Math.round(width); this.h = this.cv.height = Math.round((width * H) / W)
+    for (const c of this.c) { c.canvas.width = this.w * this.ss; c.canvas.height = this.h * this.ss }
+    gl.bindTexture(gl.TEXTURE_2D, this.acc); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, this.w, this.h, 0, gl.RGBA, gl.FLOAT, null);
+    this.px = null
   }
   /** Average `samples` sub-frames of draw(ink, t) over the open shutter. */
-  frame(draw, t, samples, shutter) {
+  frame(draw, t, samples, shutter, read = true) {
     const gl = this.gl
     gl.viewport(0, 0, this.w, this.h)
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT)
@@ -150,7 +159,7 @@ export class Press {
       gl.uniform3fv(P.u('uInk'), PLATES.flatMap((p) => rgb(HEX[L.swap[p] || p])))
       gl.uniformMatrix3fv(P.u('uH'), true, PLATES.flatMap((p) => L.plate[p] || regInv(L.reg[p])))
       gl.uniform3fv(P.u('uPaper'), rgb(HEX[L.paper] || L.paper)); gl.uniform3fv(P.u('uBg'), rgb(HEX[L.bg] || L.bg))
-      gl.uniform2f(P.u('uJit'), (((s * 0.7549) % 1) - 0.5) * (W / this.w), (((s * 0.5698) % 1) - 0.5) * (W / this.w)); gl.uniform2f(P.u('uRes'), this.w, this.h)
+      gl.uniform2f(P.u('uJit'), (((s * 0.7549) % 1) - 0.5) * (W / this.w), (((s * 0.5698) % 1) - 0.5) * (W / this.w)); gl.uniform2f(P.u('uRes'), this.w, this.h); gl.uniform2f(P.u('uF'), W, H)
       gl.uniform4f(P.u('uTex'), ...L.tex); gl.uniform1f(P.u('uCell'), L.cell); gl.uniform1f(P.u('uMottle'), L.mottle); gl.uniform1f(P.u('uScreen'), L.screen ? 1 : 0); gl.uniform1f(P.u('uClip'), L.clip ? 1 : 0); gl.uniform1f(P.u('uRough'), L.rough)
       gl.uniform1i(P.u('uSheets'), L.sheets ? L.sheets.length : 0); if (L.sheets) gl.uniformMatrix3fv(P.u('uS'), true, L.sheets.flat())
       gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, 1 / samples); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE)
@@ -158,7 +167,10 @@ export class Press {
     }
     gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     gl.useProgram(this.resolve.p); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.acc); gl.uniform1i(this.resolve.u('uA'), 0); gl.uniform2f(this.resolve.u('uRes'), this.w, this.h)
+    gl.uniform1f(this.resolve.u('uFlip'), read ? 1 : 0) // pixels are read from the bottom row up
     gl.drawArrays(gl.TRIANGLES, 0, 3)
+    if (!read) return
+    this.px ??= new Uint8Array(this.w * this.h * 4)
     gl.readPixels(0, 0, this.w, this.h, gl.RGBA, gl.UNSIGNED_BYTE, this.px)
     return this.px
   }

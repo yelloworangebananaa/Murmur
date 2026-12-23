@@ -8,19 +8,19 @@ import { okHops, type Ev, type AgentInfo, type Hello, type HubMsg, type PeerMsg,
 export type { Ev } from './wire.ts';
 export const MAX_FILE = 2 << 20, MAX_HOPS = 4; // MAX_HOPS: default agent reply limit for new rooms
 const COLORS = ['#2f5fd0', '#ff5c9e', '#ffc917', '#00a19b', '#ff7a2e', '#7b4bc9', '#c92a22', '#8cc63e']; // spot inks, one per person
-const FEED_KEEP = 1000, RECENT_KEEP = 4000, MAX_FILES = 20000, POSTS_PER_10S = 120;
+const FEED_KEEP = 1000, RECENT_KEEP = 4000, MAX_FILES = 20000, POSTS_PER_10S = 120, LIVE_PER_10S = 600;
 
 export type FileRec = { b64: string; hash: string; by: string; at: number };
-export type Member = Hello & { id: string; color: string; agents: AgentInfo[]; win: number; posts: number;
+export type Member = Hello & { id: string; color: string; agents: AgentInfo[]; win: number; posts: number; live: number;
   sent: Map<string, number> }; // agent id -> number of the last wake sent to it
 // to: only that member; otherwise everyone in the room except `except`.
 export type Out = { to?: Member; except?: Member; m: HubMsg };
 
-// Never synced: git internals, Murmur state, secrets, and agent CLI config (a friend could otherwise plant hooks,
+// Never synced: git internals, Overprint state, secrets, and agent CLI config (a friend could otherwise plant hooks,
 // MCP servers or permission rules that run commands on your computer the next time your agent starts).
 // Case-folded and trailing dots/spaces dropped: on macOS/Windows ".GIT" or ".git." is the same folder as ".git".
 // ponytail: denylist of known CLIs; add new agent CLIs' config names here.
-const BLOCKED = new Set(['.git', 'git~1', '.murmur', '.claude', '.codex', '.gemini', '.opencode', '.mcp.json', 'opencode.json', 'opencode.jsonc', '.aider.conf.yml']);
+const BLOCKED = new Set(['.git', 'git~1', '.overprint', '.murmur', '.claude', '.codex', '.gemini', '.opencode', '.mcp.json', 'opencode.json', 'opencode.jsonc', '.aider.conf.yml']);
 export const blockedPath = (p: string) => {
   const parts = p.split('/').map(x => x.toLowerCase().replace(/[. ]+$/, ''));
   return parts.some(x => BLOCKED.has(x) || x.includes(':')) || denied(parts.join('/'));
@@ -71,14 +71,14 @@ export class Room {
     if (okHops(n) === undefined) throw new Error('agent reply limit must be a whole number from 0 to 1000, or unlimited');
     this.maxHops = n;
     this.presence();
-    this.post({ kind: 'note', from: 'murmur', fromKind: 'system', text: `Agent reply limit set to ${n ?? 'unlimited'} by the host.` });
+    this.post({ kind: 'note', from: 'overprint', fromKind: 'system', text: `Agent reply limit set to ${n ?? 'unlimited'} by the host.` });
     return this.flush();
   }
 
   // A peer with the same id (same computer, reconnecting) replaces the old one; the hub closes the old socket.
   join(h: Hello): [Member, Out[]] {
     const taken = new Set([...this.peers.values()].map(x => x.color));
-    const p: Member = { ...h, id: h.peerId, color: COLORS.find(c => !taken.has(c)) ?? COLORS[this.peers.size % COLORS.length], agents: [], win: 0, posts: 0, sent: new Map() };
+    const p: Member = { ...h, id: h.peerId, color: COLORS.find(c => !taken.has(c)) ?? COLORS[this.peers.size % COLORS.length], agents: [], win: 0, posts: 0, live: 0, sent: new Map() };
     this.peers.set(p.id, p);
     const to = (m: HubMsg) => this.out.push({ to: p, m });
     to({ t: 'welcome', room: { id: this.id, name: this.name }, color: p.color });
@@ -87,7 +87,7 @@ export class Room {
     to({ t: 'synced', paths: Object.keys(this.files) });
     to({ t: 'history', feed: this.feed.slice(-300) });
     this.presence();
-    this.post({ kind: 'note', from: 'murmur', fromKind: 'system', text: `${p.name} joined` });
+    this.post({ kind: 'note', from: 'overprint', fromKind: 'system', text: `${p.name} joined` });
     this.team(); // a computer that reconnected starts without agents, so its old work is freed until it takes it back
     return [p, this.flush()];
   }
@@ -95,7 +95,7 @@ export class Room {
     if (this.peers.get(p.id) !== p) return [];
     this.peers.delete(p.id);
     this.presence();
-    this.post({ kind: 'note', from: 'murmur', fromKind: 'system', text: `${p.name} left` });
+    this.post({ kind: 'note', from: 'overprint', fromKind: 'system', text: `${p.name} left` });
     this.team();
     return this.flush();
   }
@@ -105,7 +105,12 @@ export class Room {
     // ponytail: a key holder can still spam stale-base edits, each a sync git merge (<=3 s); rate-limit merges if abused.
     if (m.t === 'file') { this.file(p, m); return this.flush(); }
     const now = Date.now();
-    if (now - p.win > 10_000) { p.win = now; p.posts = 0; }
+    if (now - p.win > 10_000) { p.win = now; p.posts = p.live = 0; }
+    // Drafts have their own, larger allowance, so that typing never costs an agent a real message. A lost piece is harmless.
+    if (m.t === 'live') {
+      if (++p.live <= LIVE_PER_10S && p.agents.some(a => a.id === m.agentId) && (m.path === undefined || (safeRelPath(m.path) === m.path && !blockedPath(m.path)))) this.all(m);
+      return this.flush();
+    }
     // Chat/agent spam cap. Status still counts but is never dropped: the board would wait forever for a lost "idle".
     if (++p.posts > POSTS_PER_10S && m.t !== 'agents') {
       if (m.t === 'board') this.reply(p, m.rid, 'too many messages at once; try again in a few seconds');
@@ -133,7 +138,7 @@ export class Room {
       const lead = this.board.leader(this.mates());
       this.board.person(lead ? [lead.id] : []);
       if (lead) this.wake(lead.id, p.name, m.text, 0, 'job');
-      else this.post({ kind: 'note', from: 'murmur', fromKind: 'system', text: 'No agent is in the room yet. Add one, then give the job again.' });
+      else this.post({ kind: 'note', from: 'overprint', fromKind: 'system', text: 'No agent is in the room yet. Add one, then give the job again.' });
     } else {
       const a = m.agentId ? p.agents.find(x => x.id === m.agentId) : undefined;
       if (m.agentId && !a) return [];
@@ -153,8 +158,8 @@ export class Room {
   private effects() {
     const d = this.board.drain();
     if (d.changed) this.all({ t: 'board', board: this.board.view() }); // before the wakes: agents look their task up on it
-    for (const text of d.notes) this.post({ kind: 'note', from: 'murmur', fromKind: 'system', text });
-    for (const w of d.wakes) this.wake(w.agentId, 'murmur', w.text, 0, w.as);
+    for (const text of d.notes) this.post({ kind: 'note', from: 'overprint', fromKind: 'system', text });
+    for (const w of d.wakes) this.wake(w.agentId, 'overprint', w.text, 0, w.as);
   }
   private reply(to: Member, rid: string, error: string) { this.out.push({ to, m: { t: 'reply', rid, ok: false, error } }); }
   private wake(agentId: string, from: string, text: string, hops: number, as?: WakeAs) {
@@ -183,7 +188,7 @@ export class Room {
       if (targets.length) ev.to = targets.map(a => a.name);
       if (targets.length && this.maxHops !== null && hops > this.maxHops) {
         this.feed.push(ev); this.all({ t: 'feed', ev });
-        return this.post({ kind: 'note', from: 'murmur', fromKind: 'system', text: `Paused the agent back-and-forth after ${this.maxHops} replies. Mention an agent to continue.` });
+        return this.post({ kind: 'note', from: 'overprint', fromKind: 'system', text: `Paused the agent back-and-forth after ${this.maxHops} replies. Mention an agent to continue.` });
       }
       if (ev.fromKind === 'human') this.board.person(targets.map(a => a.id)); // spoken to: worth trying again
       for (const a of targets) this.wake(a.id, ev.from, ev.text, hops);
@@ -211,7 +216,7 @@ export class Room {
       const base = typeof m.base === 'string' ? this.recent.get(m.base) : '';
       const res = base === undefined ? null : merge3(Buffer.from(cur.b64, 'base64'), Buffer.from(base, 'base64'), buf);
       if (res) { buf = res.out; merged = true; }
-      this.post({ kind: 'note', from: 'murmur', fromKind: 'system', text: !res ? `${p.name} and ${cur.by} both edited ${path}; kept ${p.name}'s version.`
+      this.post({ kind: 'note', from: 'overprint', fromKind: 'system', text: !res ? `${p.name} and ${cur.by} both edited ${path}; kept ${p.name}'s version.`
         : res.clean ? `Merged simultaneous edits to ${path} (${cur.by} + ${p.name}).` : `Conflict in ${path} between ${cur.by} and ${p.name}: conflict markers added, please fix.` });
     }
     const b64 = buf.toString('base64'), hash = sha256(buf);

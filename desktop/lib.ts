@@ -1,12 +1,13 @@
 // The parts of the desktop app that need no Electron, so plain `node --test` can check them.
+import { cpSync, existsSync, renameSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { isId } from '../src/shared.ts';
 
-// murmur://join#<encoded invite> -> a clean http(s) invite, or null. Any website can open a murmur:// link, so
+// overprint://join#<encoded invite> -> a clean http(s) invite, or null. Any website can open an overprint:// link, so
 // only the exact invite shape gets through, and it is rebuilt from its checked parts.
 export function inviteFrom(link: unknown): string | null {
   if (typeof link !== 'string' || link.length > 4096) return null;
-  const m = /^murmur:\/\/join\/?#(.+)$/i.exec(link); // some systems normalize "join#" to "join/#"
+  const m = /^overprint:\/\/join\/?#(.+)$/i.exec(link); // some systems normalize "join#" to "join/#"
   if (!m) return null;
   let u: URL;
   try { u = new URL(decodeURIComponent(m[1])); } catch { return null; }
@@ -38,4 +39,14 @@ export function windowBox(saved: any, screens: Box[]): Partial<Box> {
   // The title bar's middle must be on a screen, or the window could not be dragged back.
   const x = saved.x + size.width / 2, y = saved.y + 10;
   return screens.some(s => x >= s.x && x < s.x + s.width && y >= s.y && y < s.y + s.height) ? { x: saved.x, y: saved.y, ...size } : size;
+}
+
+/** Copies the data folder of an earlier version, once. A copy that fails halfway leaves nothing behind and throws: going on would create `home`, and then nobody would try again. */
+export function adopt(old: string, home: string) {
+  if (existsSync(home) || !existsSync(old)) return false;
+  const half = `${home}.copy`;
+  try { rmSync(half, { recursive: true, force: true }); cpSync(old, half, { recursive: true }); renameSync(half, home); return true; } catch (e: any) {
+    rmSync(half, { recursive: true, force: true });
+    throw new Error(`Your rooms and settings from Murmur, the earlier version, could not be copied: ${e.message}\n\nTo start without them, move this folder somewhere else:\n${old}`);
+  }
 }

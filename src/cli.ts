@@ -1,16 +1,16 @@
 #!/usr/bin/env node
-// murmur CLI: start | login | bind | doctor | status
+// overprint CLI: start | login | bind | doctor | status
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { hostname } from 'node:os';
 import { parseArgs } from 'node:util';
 import { createNode } from './node/daemon.ts';
-import { murmurHome, readConfig, updateConfig, postJson as post } from './node/config.ts';
+import { overprintHome, readConfig, updateConfig, postJson as post } from './node/config.ts';
 import { exec, claudeInfo } from './claude.ts';
 import { NODE_PORT } from './shared.ts';
 
 const { positionals: [cmd, ...rest], values } = parseArgs({ allowPositionals: true, options: { hub: { type: 'string' }, port: { type: 'string' } } });
-const home = murmurHome();
+const home = overprintHome();
 const config = readConfig(home);
 const die = (msg: string): never => { console.error(msg); process.exit(1); };
 async function checkClaude() {
@@ -22,10 +22,10 @@ async function checkClaude() {
 if (cmd === 'start') {
   const port = Number(values.port ?? config.port ?? NODE_PORT);
   const node = await createNode({ home, port, hubUrl: values.hub });
-  console.log(`murmur node on ${node.url}${values.hub ?? config.hubUrl ? ` (hub ${values.hub ?? config.hubUrl})` : ' (no hub)'}`);
+  console.log(`overprint node on ${node.url}${values.hub ?? config.hubUrl ? ` (hub ${values.hub ?? config.hubUrl})` : ' (no hub)'}`);
   for (const s of ['SIGINT', 'SIGTERM'] as const) process.on(s, () => node.close().then(() => process.exit(0)));
 } else if (cmd === 'login') {
-  const hub = (rest[0] ?? die('usage: murmur login <hubUrl>')).replace(/\/$/, '');
+  const hub = (rest[0] ?? die('usage: overprint login <hubUrl>')).replace(/\/$/, '');
   const s = await post(`${hub}/api/device/start`, { name: hostname() });
   if (s.status !== 200) die(`hub refused: ${s.json.error ?? s.status}`);
   console.log(`Open ${s.json.verifyUrl} and enter code ${s.json.userCode}`);
@@ -40,8 +40,8 @@ if (cmd === 'start') {
   }
 } else if (cmd === 'bind') {
   const [wsId, clone] = rest;
-  if (!wsId || !clone) die('usage: murmur bind <workspaceId> <clonePath>');
-  if (!config.deviceToken) die('run `murmur login <hubUrl>` first');
+  if (!wsId || !clone) die('usage: overprint bind <workspaceId> <clonePath>');
+  if (!config.deviceToken) die('run `overprint login <hubUrl>` first');
   const clonePath = resolve(clone);
   const remote = await exec(['git', '-C', clonePath, 'remote', 'get-url', 'origin']);
   if (!remote.ok) die(`no origin remote in ${clonePath}`);
@@ -62,9 +62,9 @@ if (cmd === 'start') {
 } else if (cmd === 'status') {
   const port = Number(values.port ?? config.port ?? NODE_PORT);
   try {
-    const r = await fetch(`http://127.0.0.1:${port}/health`, { headers: { 'x-murmur-token': readFileSync(join(home, 'node-token'), 'utf8').trim() } });
+    const r = await fetch(`http://127.0.0.1:${port}/health`, { headers: { 'x-overprint-token': readFileSync(join(home, 'node-token'), 'utf8').trim() } });
     console.log(JSON.stringify(await r.json()));
   } catch (e: any) { die(`node not running on port ${port}: ${e.message}`); }
 } else {
-  die('usage: murmur start [--hub URL] [--port N] | login <hubUrl> | bind <workspaceId> <clonePath> | doctor | status');
+  die('usage: overprint start [--hub URL] [--port N] | login <hubUrl> | bind <workspaceId> <clonePath> | doctor | status');
 }

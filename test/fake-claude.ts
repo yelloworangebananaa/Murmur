@@ -15,7 +15,7 @@ const mcp = arg('--mcp-config') ? JSON.parse(readFileSync(arg('--mcp-config')!, 
 const mode = arg('--permission-mode') ?? 'default';
 const sessionId = arg('--resume') ?? randomUUID();
 const systemPrompt = arg('--append-system-prompt') ?? '';
-const mcpEnv: Record<string, string> = mcp?.mcpServers?.murmur?.env ?? {};
+const mcpEnv: Record<string, string> = mcp?.mcpServers?.overprint?.env ?? {};
 
 const out = (o: unknown) => process.stdout.write(JSON.stringify(o) + '\n');
 const base = { session_id: sessionId, uuid: '' };
@@ -78,7 +78,7 @@ async function turn(prompt: string) {
       const [t, ...json] = rest;
       const res = await callNode(`/mcp/${t}`, JSON.stringify({ args: json.length ? JSON.parse(json.join(' ')) : {} }), undefined, mcpEnv)
         .then(r => r.text()).catch(e => 'ERR ' + e.message);
-      out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_mcp', name: `mcp__murmur__${t}`, input: {} }] }, ...base });
+      out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_mcp', name: `mcp__overprint__${t}`, input: {} }] }, ...base });
       out({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_mcp', content: res }] }, ...base });
       say('MCP RESULT: ' + res);
     } else if (cmd === 'USAGE_LIMIT') {

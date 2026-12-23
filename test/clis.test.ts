@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { cliStatus, fixPath, runSetup } from '../src/room/clis.ts';
+import { cliStatus, DOWNLOAD_MS, fixPath, launch, runSetup } from '../src/room/clis.ts';
 
 const skip = process.platform === 'win32' && 'fake programs are sh scripts';
 const saved = { ...process.env };
@@ -14,7 +14,7 @@ const setup = async (cli: string, what: any) => { const out: string[] = []; cons
 const find = async (cli: string) => (await cliStatus()).find(c => c.cli === cli)!;
 
 beforeEach(() => {
-  home = mkdtempSync(join(tmpdir(), 'murmur-clis-')); bin = join(home, 'fakebin'); mkdirSync(bin);
+  home = mkdtempSync(join(tmpdir(), 'overprint-clis-')); bin = join(home, 'fakebin'); mkdirSync(bin);
   process.env.HOME = home; process.env.PATH = [bin, '/usr/bin', '/bin'].join(delimiter);
 });
 afterEach(() => { for (const k of ['HOME', 'PATH', 'SHELL']) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; });
@@ -98,4 +98,10 @@ test('setup refuses what it cannot do, and stop() ends it', { skip }, async () =
   s.stop();
   assert.deepEqual(await s.done, { ok: false, error: 'cancelled' });
   assert.equal(existsSync(join(home, 'finished')), false);
+});
+
+test('a large download gets more time than a login', { skip }, async () => {
+  assert.ok(DOWNLOAD_MS / 1000 > 2.1e9 / (2e6 / 8), 'the 2.1 GB Ollama installer at 2 Mbit/s');
+  const r = await launch('Ollama', ['sleep', '30'], {}, true, () => {}, async () => ({ ok: true }), 50).done;
+  assert.deepEqual(r, { ok: false, error: 'Ollama took too long' });
 });

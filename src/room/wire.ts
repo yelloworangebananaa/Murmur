@@ -11,6 +11,7 @@
 import { hkdfSync, createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { sanitize, isId } from '../shared.ts';
+import { LIVE_MAX, type LiveMsg } from './live.ts';
 import { boardOp, cleanTasks, type BoardOp, type BoardView, type Task } from './board.ts';
 
 export const MAX_FRAME = 8 << 20; // a 2 MB file is ~2.7 MB as base64 plus envelope
@@ -22,7 +23,7 @@ export type Session = { seal(m: unknown): Buffer; open(b: Buffer): any };
 
 // hub: true on the hub's side. Direction byte 1 = hub->peer, 0 = peer->hub.
 export function session(roomKey: string, serverNonce: string, clientNonce: string, hub: boolean): Session {
-  const key = Buffer.from(hkdfSync('sha256', roomKey, Buffer.concat([nonceBuf(serverNonce), nonceBuf(clientNonce)]), 'murmur-room-v1', 32));
+  const key = Buffer.from(hkdfSync('sha256', roomKey, Buffer.concat([nonceBuf(serverNonce), nonceBuf(clientNonce)]), 'overprint-room-v1', 32));
   let sent = 0n, got = 0n;
   const iv = (dir: number, n: bigint) => { const b = Buffer.alloc(12); b[0] = dir; b.writeBigUInt64BE(n, 4); return b; };
   return {
@@ -56,6 +57,7 @@ export type PeerMsg =
   | { t: 'agents'; list: AgentInfo[] }
   | { t: 'say' | 'feed'; text: string; agentId?: string; kind?: string; hops?: number }
   | { t: 'board'; rid: string; agentId?: string; op: BoardOp } // agentId must belong to the sender; none = the person
+  | LiveMsg // what an agent is typing, see live.ts
   | { t: 'job'; text: string } // a person gives the whole team a task
   | { t: 'lead'; agentId: string | null };
 export type Reply = { t: 'reply'; rid: string; ok: boolean; error?: string; tasks?: Task[] };
@@ -69,6 +71,7 @@ export type HubMsg =
   | { t: 'presence'; peers: any[]; agents: any[]; maxHops?: number | null }
   | { t: 'wake'; agentId: string; from: string; text: string; hops: number; seq?: number; as?: WakeAs }
   | { t: 'board'; board: BoardView }
+  | LiveMsg
   | Reply;
 // What a wake is for, when the board cannot tell: split a job into tasks, or sum up a finished one.
 export type WakeAs = 'job' | 'summary';
@@ -77,6 +80,7 @@ export type UiMsg =
   | { t: 'state'; [k: string]: unknown }
   | { t: 'feed'; ev: Ev }
   | { t: 'presence'; peers: any[]; agents: any[]; maxHops?: number | null }
+  | LiveMsg
   | { t: 'files'; paths: string[] }
   | { t: 'file'; path: string; by?: string; color?: string; deleted?: boolean }
   | { t: 'board'; board: BoardView }
@@ -85,6 +89,9 @@ export type UiMsg =
 // Agent names are @mention targets: letters, numbers, - and _ only.
 export const agentName = (s: unknown) => sanitize(s, 32).replace(/[^A-Za-z0-9_-]/g, '');
 const obj = (m: any) => m !== null && typeof m === 'object' && !Array.isArray(m);
+
+const liveMsg = (m: any): LiveMsg | null => !isId(m.agentId) || !Number.isSafeInteger(m.at) || m.at < 0 || typeof m.text !== 'string' ? null
+  : { t: 'live', agentId: m.agentId, at: m.at, text: sanitize(m.text, LIVE_MAX), ...(typeof m.path === 'string' ? { path: m.path } : {}), ...(typeof m.old === 'string' ? { old: sanitize(m.old, LIVE_MAX) } : {}) };
 
 // Validators: a clean message, or null to drop it. Lenient coercion where the old handlers coerced.
 export function hello(me: any): Hello | null {
@@ -106,6 +113,7 @@ export function peerMsg(m: any): PeerMsg | null {
     if (!isId(m.rid) || (m.agentId !== undefined && !isId(m.agentId))) return null;
     try { return { t: 'board', rid: m.rid, agentId: m.agentId, op: boardOp(m.op) }; } catch { return null; } // peers check it first, with the reason
   }
+  if (m.t === 'live') return liveMsg(m);
   if (m.t === 'job') { const text = sanitize(m.text, 8000).trim(); return text ? { t: 'job', text } : null; }
   if (m.t === 'lead') return m.agentId === null || isId(m.agentId) ? { t: 'lead', agentId: m.agentId } : null;
   return null;
@@ -125,6 +133,7 @@ export function hubMsg(m: any): HubMsg | null {
     case 'wake': return { t: 'wake', agentId: String(m.agentId), from: sanitize(m.from, 40), text: sanitize(m.text, 8000), hops: Number(m.hops) || 0,
       ...(Number.isSafeInteger(m.seq) ? { seq: m.seq } : {}), ...(m.as === 'job' || m.as === 'summary' ? { as: m.as } : {}) };
     case 'board': return obj(m.board) ? { t: 'board', board: { lead: isId(m.board.lead) ? m.board.lead : null, tasks: cleanTasks(m.board.tasks) } } : null;
+    case 'live': return liveMsg(m);
     case 'reply': return !isId(m.rid) ? null : { t: 'reply', rid: m.rid, ok: m.ok === true, ...(m.error ? { error: sanitize(m.error, 500) } : {}), ...(Array.isArray(m.tasks) ? { tasks: cleanTasks(m.tasks) } : {}) };
   }
   return null;

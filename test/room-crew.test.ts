@@ -62,7 +62,7 @@ test('crew: the prompt names the room, other agents and their claims, and recent
   assert.match(p, /do not try to finish the whole thing yourself/);
   assert.match(p, /Never @mention an agent just to say you are done/);
   assert.doesNotMatch(p, /When you finish.*@mention/);
-  assert.match(p, /You are "Ann", an AI coding agent in the Murmur room "demo"/);
+  assert.match(p, /You are "Ann", an AI coding agent in the Overprint room "demo"/);
   assert.match(p, /- @Bob \(codex, run by sam\): working - tests/);
   assert.match(p, /claimed \(ask before editing them\): test\/x\.ts \(Bob\)$/m);
   assert.doesNotMatch(p, /mine\.ts/);
@@ -146,13 +146,13 @@ test('crew: tool access lives exactly as long as the turn; the turn knows its ag
 
 test('crew: idle is only reported when nothing is queued, with the last wake it saw', async () => {
   const s = boardSetup();
-  s.crew.wake('a1', { from: 'murmur', text: 'one', hops: 0, seq: 5 });
-  s.crew.wake('a1', { from: 'murmur', text: 'two', hops: 0, seq: 6 });
+  s.crew.wake('a1', { from: 'overprint', text: 'one', hops: 0, seq: 5 });
+  s.crew.wake('a1', { from: 'overprint', text: 'two', hops: 0, seq: 6 });
   await s.turns[0].end();
   assert.ok(!s.status().some(([x]) => x === 'idle'));
   await s.turns[1].end();
   assert.deepEqual(s.status().at(-1), ['idle', 6]);
-  s.crew.wake('a1', { from: 'murmur', text: 'three', hops: 0, seq: 7 });
+  s.crew.wake('a1', { from: 'overprint', text: 'three', hops: 0, seq: 7 });
   s.crew.stop('a1'); await tick();
   assert.deepEqual(s.status().at(-1), ['stopped', 7]);
   s.crew.wake('a1', { from: 'gio', text: '@Ann back to work', hops: 0, seq: 8 });
@@ -161,7 +161,7 @@ test('crew: idle is only reported when nothing is queued, with the last wake it 
 });
 
 test('crew: an agent whose task went to someone else stops; one that finished or handed it over keeps going', async () => {
-  const s = boardSetup(), start = () => { s.board.tasks = [T(1, { status: 'doing', owner: ann })]; s.crew.wake('a1', { from: 'murmur', text: 'x', hops: 0 }); return s.turns.at(-1); };
+  const s = boardSetup(), start = () => { s.board.tasks = [T(1, { status: 'doing', owner: ann })]; s.crew.wake('a1', { from: 'overprint', text: 'x', hops: 0 }); return s.turns.at(-1); };
   let t = start();
   s.crew.board({ lead: null, tasks: [T(1, { status: 'review', owner: ann })] });
   s.crew.board({ lead: null, tasks: [T(1, { status: 'todo', owner: undefined })] });

@@ -33,21 +33,21 @@ export function createBroker(hub?: HubPost) {
     if (!caps.length) return null;
     const t = targetPaths(tool, input, l.worktree);
     const gated = decide(l.mode, caps, { outsideWorktree: t.outsideWorktree }) === 'gate';
-    if (!hub) return gated ? deny('Murmur: this action needs a teammate approval and no hub is connected') : null;
+    if (!hub) return gated ? deny('Overprint: this action needs a teammate approval and no hub is connected') : null;
     let r: any;
     try {
       r = await hub(`/api/lanes/${l.id}/pretool`, { tool, toolUseId: b.tool_use_id, input, capabilities: caps, target: t.paths[0] ?? null, paths: t.paths, gated, reason: `${tool}: ${caps.join(', ')}` }, HUB_MS);
     } catch (e: any) {
-      if (e.status && e.status < 500) return deny(`Murmur: ${e.message}`);
+      if (e.status && e.status < 500) return deny(`Overprint: ${e.message}`);
       if (!gated) return null;
       const fd = failDecision(caps, l.failMode);
-      return { decision: fd, reason: `Murmur hub unreachable; failing ${fd === 'allow' ? 'open' : 'closed'} for ${caps.join(', ')}` };
+      return { decision: fd, reason: `Overprint hub unreachable; failing ${fd === 'allow' ? 'open' : 'closed'} for ${caps.join(', ')}` };
     }
     if (r?.decision === 'allow' || r?.decision === 'deny') return { decision: r.decision, reason: sanitize(r.reason ?? '') };
     if (r?.decision !== 'pending' || !r.approvalId) return null;
     const id = String(r.approvalId), hash = argsHash(tool, input);
     return new Promise<Decision>(res => {
-      const timer = setTimeout(() => { pending.delete(id); res(deny(`Murmur: approval timed out after ${APPROVAL_MS / 1000} s`)); }, APPROVAL_MS);
+      const timer = setTimeout(() => { pending.delete(id); res(deny(`Overprint: approval timed out after ${APPROVAL_MS / 1000} s`)); }, APPROVAL_MS);
       pending.set(id, { laneId: l.id, hash, done: x => { clearTimeout(timer); res(x); } });
     });
   }
@@ -57,12 +57,12 @@ export function createBroker(hub?: HubPost) {
     const a = pending.get(d?.approvalId);
     if (!a || a.laneId !== d.laneId) return;
     pending.delete(d.approvalId);
-    a.done(d.argsHash !== a.hash ? deny('Murmur: approval does not match these arguments')
-      : { decision: d.decision === 'allow' ? 'allow' : 'deny', reason: sanitize(d.reason ?? `Murmur: ${d.decision === 'allow' ? 'approved' : 'denied'} by a teammate`) });
+    a.done(d.argsHash !== a.hash ? deny('Overprint: approval does not match these arguments')
+      : { decision: d.decision === 'allow' ? 'allow' : 'deny', reason: sanitize(d.reason ?? `Overprint: ${d.decision === 'allow' ? 'approved' : 'denied'} by a teammate`) });
   }
 
   function close() {
-    for (const a of pending.values()) a.done(deny('Murmur node shutting down'));
+    for (const a of pending.values()) a.done(deny('Overprint node shutting down'));
     pending.clear();
   }
 

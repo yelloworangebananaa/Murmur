@@ -1,4 +1,4 @@
-// "murmur" MCP stdio server spawned by claude. Forwards each tool call to the local node; lane identity comes only from env.
+// "overprint" MCP stdio server spawned by claude. Forwards each tool call to the local node; lane identity comes only from env.
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
@@ -31,19 +31,19 @@ const TOOLS: Record<string, [string, z.ZodRawShape]> = {
   record_outcome: ['Record whether an action worked, so the team learns from it.', { toolUseId: s.optional(), outcome: s }],
 };
 
-const server = new McpServer({ name: 'murmur', version: '0.1.0' });
+const server = new McpServer({ name: 'overprint', version: '0.1.0' });
 const err = (text: string) => ({ isError: true, content: [{ type: 'text' as const, text }] });
 
-server.registerTool('ping', { description: 'Check the murmur server is alive.', inputSchema: {} }, async () => ({ content: [{ type: 'text', text: 'pong' }] }));
+server.registerTool('ping', { description: 'Check the overprint server is alive.', inputSchema: {} }, async () => ({ content: [{ type: 'text', text: 'pong' }] }));
 for (const [name, [description, inputSchema]] of Object.entries(TOOLS)) {
   server.registerTool(name, { description, inputSchema }, async (args: any) => {
     try {
       const r = await callNode(`/mcp/${name}`, JSON.stringify({ args }));
       const j: any = await r.json().catch(() => ({ ok: false, error: `node returned HTTP ${r.status}` }));
       if (!j.ok) return err(String(j.error ?? `node returned HTTP ${r.status}`));
-      return { content: [{ type: 'text', text: untrusted('murmur', j.result) }] };
+      return { content: [{ type: 'text', text: untrusted('overprint', j.result) }] };
     } catch (e: any) {
-      return err(`murmur node unreachable: ${e.message}`);
+      return err(`overprint node unreachable: ${e.message}`);
     }
   });
 }

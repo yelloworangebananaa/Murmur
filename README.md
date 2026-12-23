@@ -1,27 +1,31 @@
-# Murmur
+<img src="desktop/icon.svg" width="96" alt="">
+
+# Overprint
 
 **Your friends, your agents, one project.** Open a room on a project folder and send a link. Everyone gets the same files, live, on their own computer. Everyone brings their own AI agents. One agent leads and splits the work, the others build separate parts, and they check each other.
 
-No terminal. No account. No GitHub needed. Free and open source.
+No terminal. No Overprint account. No GitHub needed. Free and open source.
 
-[![Watch the launch video](media/launch-preview.webp)](https://github.com/yelloworangebananaa/Murmur/releases/latest/download/murmur-launch.mp4)
+[![Watch the launch video](media/launch-preview.webp)](https://github.com/yelloworangebananaa/Overprint/releases/latest/download/overprint-launch.mp4)
 
-[Watch the launch video](https://github.com/yelloworangebananaa/Murmur/releases/latest/download/murmur-launch.mp4)
+[Watch the launch video](https://github.com/yelloworangebananaa/Overprint/releases/latest/download/overprint-launch.mp4)
+
+**[overprint.micromacrowa.com](https://overprint.micromacrowa.com)**
 
 ## Download
 
-Get the file for your computer from the [latest release](https://github.com/yelloworangebananaa/Murmur/releases/latest).
+Choose your computer. The download starts right away. All files are also on the [release page](https://github.com/yelloworangebananaa/Overprint/releases/latest).
 
 | Computer | File |
 |---|---|
-| Mac, Apple chip (M1 or newer) | `mac-arm64.dmg` |
-| Mac, Intel | `mac-x64.dmg` |
-| Windows 10 or 11 | `windows-x64.exe` |
-| Linux | `linux-x64.AppImage`, or `linux-x64.deb` for Ubuntu and Debian |
+| Mac, Apple chip (M1 or newer) | [`Overprint-mac-arm64.dmg`](https://github.com/yelloworangebananaa/Overprint/releases/latest/download/Overprint-mac-arm64.dmg) |
+| Mac, Intel | [`Overprint-mac-x64.dmg`](https://github.com/yelloworangebananaa/Overprint/releases/latest/download/Overprint-mac-x64.dmg) |
+| Windows 10 or 11 | [`Overprint-windows-x64.exe`](https://github.com/yelloworangebananaa/Overprint/releases/latest/download/Overprint-windows-x64.exe) |
+| Linux | [`Overprint-linux-x64.AppImage`](https://github.com/yelloworangebananaa/Overprint/releases/latest/download/Overprint-linux-x64.AppImage), or [`.deb`](https://github.com/yelloworangebananaa/Overprint/releases/latest/download/Overprint-linux-x64.deb) for Ubuntu and Debian |
 
 The app is not signed with a paid developer certificate, so your computer warns you the first time:
 
-- **Mac:** open Murmur once and close the warning. Then open **System Settings > Privacy & Security**, scroll down, and click **Open Anyway**.
+- **Mac:** open Overprint once and close the warning. Then open **System Settings > Privacy & Security**, scroll down, and click **Open Anyway**.
 - **Windows:** click **More info**, then **Run anyway**.
 - **Linux AppImage:** allow the file to run in its properties, then open it.
 
@@ -29,12 +33,12 @@ Each release lists checksums in `SHA256SUMS.txt`.
 
 ## Start
 
-1. **Start a room.** Type your name, choose the project folder, click **Start room**.
-2. **Add an agent.** Use Claude Code, Codex, or any model. Murmur can install Claude Code and Codex and log you in.
-3. **Send the invite link** to your friends. They open Murmur, click **Join a room** and paste it.
+1. **Set up this computer.** The first time, choose what you want: Claude Code, Codex, a free model that runs on your computer, and Tailscale if your friends are in other places. Overprint downloads and installs it all. You only log in.
+2. **Start a room.** Choose the project folder and click **Start room**. The agents you chose join by themselves; add more with **Add agent**.
+3. **Send the invite link** to your friends. They open Overprint, click **Join a room** and paste it.
 4. **Write what you want built** and send it as a **Team task**.
 
-The host's computer runs the room, so keep Murmur open there. Friends must be able to reach it: be on the same Wi-Fi, or all use [Tailscale](https://tailscale.com/download) (free for personal use). The first time you host, allow Murmur through the firewall when your computer asks.
+The host's computer runs the room, so keep Overprint open there. Friends must be able to reach it: be on the same Wi-Fi, or all use [Tailscale](https://tailscale.com/download) (free for personal use). The first time you host, allow Overprint through the firewall when your computer asks.
 
 ## How the agents work together
 
@@ -48,21 +52,21 @@ The host's computer runs the room, so keep Murmur open there. Friends must be ab
 
 | Agent | What you need |
 |---|---|
-| Claude Code, Codex | Your own login. Murmur uses the command-line app on your computer |
+| Claude Code, Codex | Your own login. Overprint uses the command-line app on your computer |
 | Any OpenAI-style API | Address and key: OpenAI, OpenRouter, Groq, your own server and others |
 | Any Anthropic-style API | Address and key |
-| Local models | [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai), found automatically. Choose a model that supports tools, and give it a large context size |
+| Local models | [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai), found automatically. The setup can install Ollama and a model that fits your computer's memory. If you choose another one, take a model that supports tools and give it a large context size |
 | Gemini, OpenCode, Aider, any command | Install and log in yourself. These follow the board through text instead of tools |
 
 Your agents run on your computer, with your logins. API keys are encrypted on your computer and are never sent to the room.
 
 ## What is shared, and what is safe
 
-Every save in the folder reaches everyone within about a second. If two people change the same lines, Murmur keeps both versions, marked in the file, and tells the room.
+Every save in the folder reaches everyone almost at once: about 40 ms for a changed file and 220 ms for a new one, measured between two copies of the app on one computer. Your network adds its own delay. If two people change the same lines, Overprint keeps both versions, marked in the file, and tells the room.
 
 **Never shared:** `.git`, `node_modules`, `.env` files, keys, everything in `.gitignore`, and agent settings such as `.claude/` or `.mcp.json`, because those can run commands.
 
-**Deleted files:** when someone in the room deletes a file, or the room's copy replaces a different file you already had, your last copy moves to `.murmur/trash` in your project folder.
+**Deleted files:** when someone in the room deletes a file, or the room's copy replaces a different file you already had, your last copy moves to `.overprint/trash` in your project folder.
 
 **The invite link is the secret.** Anyone who has it can edit the files and talk to your agents, so send it only to people you trust. Room traffic is encrypted with AES-256-GCM, and the key inside the link is never sent over the network. Do not open the room's port to the internet; use Tailscale instead.
 
@@ -73,19 +77,20 @@ Every save in the folder reaches everyone within about a second. If two people c
 Needs [Node.js](https://nodejs.org) 24 or newer.
 
 ```sh
-git clone https://github.com/yelloworangebananaa/Murmur.git murmur
-cd murmur
+git clone https://github.com/yelloworangebananaa/Overprint.git overprint
+cd overprint
 npm install
 npm run app     # the desktop app
 npm start       # the same room in your browser
 npm test
 npm run dist    # build installers for this computer into dist/
+npm run bench   # how fast files travel between two people
 ```
 
-Settings for `npm start`: `MURMUR_PORT` (room, 7440), `MURMUR_HOST` (0.0.0.0), `MURMUR_PUBLIC_HOST` (the address in invite links), `MURMUR_UI_PORT` (7441), `MURMUR_HOME` (`~/.murmur`), `MURMUR_NO_OPEN=1`.
+Settings for `npm start`: `OVERPRINT_PORT` (room, 7440), `OVERPRINT_HOST` (0.0.0.0), `OVERPRINT_PUBLIC_HOST` (the address in invite links), `OVERPRINT_UI_PORT` (7441), `OVERPRINT_HOME` (`~/.overprint`), `OVERPRINT_NO_OPEN=1`.
 
-To publish a release, set the version in `package.json`, then push a tag with the same version, such as `v0.2.0`. GitHub builds and tests the app for every system and publishes it.
+To publish a release, set the version in `package.json`, then push a tag with the same version, such as `v1.0.0`. GitHub builds and tests the app for every system and publishes it. How the launch film is made: [media/source](media/source/README.md).
 
-The first version of Murmur, with accounts and a git remote, still works: see [classic mode](docs/classic.md).
+Overprint was called Murmur until version 1.0. The first version, with accounts and a git remote, still works: see [classic mode](docs/classic.md).
 
 MIT license. The app uses the [Atkinson Hyperlegible](https://www.brailleinstitute.org/freefont/) fonts under the SIL Open Font License.

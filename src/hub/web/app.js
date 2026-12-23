@@ -1,4 +1,4 @@
-// Murmur web UI. Vanilla ES module, no build. All server/agent text is untrusted:
+// Overprint web UI. Vanilla ES module, no build. All server/agent text is untrusted:
 // it only ever reaches the DOM through textContent (via h()), never as HTML.
 import { dotMatrix, particleDrift, tornado } from '/fx.js';
 
@@ -50,7 +50,7 @@ const act = fn => async (...a) => {
 
 // ---------- API ----------
 async function api(method, path, body, quiet) {
-  const init = { method, credentials: 'same-origin', headers: { 'x-murmur-csrf': '1' } };
+  const init = { method, credentials: 'same-origin', headers: { 'x-overprint-csrf': '1' } };
   if (method !== 'GET') { init.headers['content-type'] = 'application/json'; init.body = JSON.stringify(body ?? {}); }
   const r = await fetch(path, init);
   const data = await r.json().catch(() => ({}));
@@ -137,12 +137,12 @@ const refresh = () => { clearTimeout(refreshT); refreshT = setTimeout(show, 200)
 addEventListener('hashchange', () => { cache = new Map(); show(); });
 
 function renderNav(wid) {
-  if (!me) return $nav.replaceChildren(h('b', { class: 'brand' }, 'Murmur'));
+  if (!me) return $nav.replaceChildren(h('b', { class: 'brand' }, 'Overprint'));
   const wss = arr(me, 'workspaces');
   const link = (href, label) => h('a', { href, class: location.hash === href ? 'on' : null }, label);
   // replaceChildren would stringify the falsy `x && el` holes, so drop them first.
   $nav.replaceChildren(...[
-    h('a', { class: 'brand', href: '#/' }, 'Murmur'),
+    h('a', { class: 'brand', href: '#/' }, 'Overprint'),
     h('select', { 'aria-label': 'Workspace', value: wid ?? '', onchange: e => go(e.target.value ? `#/w/${E(e.target.value)}` : '#/') },
       h('option', { value: '' }, 'Workspaces…'), wss.map(w => h('option', { value: w.id }, `${w.name} (${w.role})`))),
     wid && [link(`#/w/${E(wid)}`, 'Sessions'), link(`#/w/${E(wid)}/board`, 'Board'), link(`#/w/${E(wid)}/memory`, 'Memory'), link(`#/w/${E(wid)}/people`, 'People')],
@@ -203,7 +203,7 @@ function notify(a) {
   if (!('Notification' in window) || Notification.permission !== 'granted' || !a) return;
   const t = v(a, 'createdAt');
   if (t && Date.now() - t > 60000) return; // replayed old event
-  new Notification('Murmur: approval needed', { body: `${a.tool ?? ''}: ${a.target ?? ''}`.slice(0, 200), tag: String(a.id) });
+  new Notification('Overprint: approval needed', { body: `${a.tool ?? ''}: ${a.target ?? ''}`.slice(0, 200), tag: String(a.id) });
 }
 
 // ---------- auth views ----------
@@ -221,7 +221,7 @@ async function viewLanding(q) {
   const s = await api('GET', '/api/setup', undefined, true);
   const card = s.needed
     ? authCard('First run', h('h2', {}, 'Create the owner account'),
-      h('p', { class: 'muted' }, q.get('code') ? 'Pick your name and password. You are the owner of this team.' : 'Paste the one-time setup code printed in the terminal running Murmur.'),
+      h('p', { class: 'muted' }, q.get('code') ? 'Pick your name and password. You are the owner of this team.' : 'Paste the one-time setup code printed in the terminal running Overprint.'),
       form([{ n: 'code', p: 'Setup code', req: true, v: q.get('code') || '', ac: 'one-time-code', t: q.get('code') ? 'hidden' : 'text' }, { n: 'name', p: 'Name', req: true, ac: 'username' }, { n: 'password', p: 'Password (8+ characters)', t: 'password', req: true, ac: 'new-password' }],
         async d => { await api('POST', '/api/setup', d); afterLogin(); }, 'Create account', 'stack'))
     : authCard('Log in', h('h2', {}, 'Welcome back'), h('p', { class: 'muted' }, 'Log in to your team.'),
@@ -235,7 +235,7 @@ async function viewLanding(q) {
   if (q.get('code') || pending) queueMicrotask(openCard); // arrived mid-flow: skip the button
   return h('div', { class: 'landing', 'data-fx': 'tornado' },
     h('div', { class: 'landing-copy' },
-      h('p', { class: 'eyebrow' }, 'Murmur'),
+      h('p', { class: 'eyebrow' }, 'Overprint'),
       h('h1', {}, 'Every Claude on your team, in one room.'),
       h('p', { class: 'muted lede' }, 'Your agents share one plan, see each other\'s work, message each other and hand work off, while you approve what matters.'),
       h('ol', { class: 'steps' },
@@ -265,17 +265,17 @@ async function viewInvite(token) {
         h('p', { class: 'muted' }, 'Already have an account here? ', h('a', { href: '#/login', onclick: e => { e.preventDefault(); logIn(); } }, 'Log in'), ' first.')]));
 }
 
-// Opened by Murmur on the computer being connected; one click pairs it with this account.
+// Opened by Overprint on the computer being connected; one click pairs it with this account.
 async function viewDevice(code, q) {
   code = code || q.get('code') || '';
   const info = code ? await api('GET', `/api/device/lookup/${E(code)}`).catch(e => (e.status === 401 ? Promise.reject(e) : { error: e.message })) : { error: 'no code' };
   const box = authCard('Connect a computer');
   const done = (title, text) => box.replaceChildren(h('p', { class: 'eyebrow' }, 'Connect a computer'), h('h2', {}, title), h('p', { class: 'muted' }, text));
-  if (info.error) done('This link has expired', 'Restart Murmur on that computer and it will open a fresh one.');
+  if (info.error) done('This link has expired', 'Restart Overprint on that computer and it will open a fresh one.');
   else if (info.used) done('Already connected', `${info.name} is connected to your account.`);
   else box.append(
     h('h2', {}, `Connect ${info.name}?`),
-    h('p', { class: 'muted' }, 'Murmur will run your Claude Code sessions on this computer. Only connect a computer where you just started Murmur.'),
+    h('p', { class: 'muted' }, 'Overprint will run your Claude Code sessions on this computer. Only connect a computer where you just started Overprint.'),
     h('div', { class: 'btns' }, h('button', {
       class: 'big',
       onclick: async e => {
@@ -299,9 +299,9 @@ async function viewHome(q) {
   const devs = arr(await api('GET', '/api/devices'), 'devices').filter(d => !v(d, 'revokedAt'));
   const step = (done, title, ...body) => h('li', { class: done ? 'step done' : 'step' }, h('b', {}, title), ...body);
   return h('div', { class: 'home', 'data-fx': 'drift' },
-    h('header', { class: 'pagehead' }, h('p', { class: 'eyebrow' }, 'Murmur hub'), h('h2', {}, `Welcome, ${v(me, 'user')?.name ?? ''}`)),
+    h('header', { class: 'pagehead' }, h('p', { class: 'eyebrow' }, 'Overprint hub'), h('h2', {}, `Welcome, ${v(me, 'user')?.name ?? ''}`)),
     (!wss.length || !devs.length) && h('section', { class: 'panel' }, h('h3', {}, 'Get started'), h('ol', { class: 'steps' },
-      step(devs.length > 0, 'Connect your computer', h('p', { class: 'muted' }, 'Start Murmur on the computer that has Claude Code. It opens a page here; click Connect.')),
+      step(devs.length > 0, 'Connect your computer', h('p', { class: 'muted' }, 'Start Overprint on the computer that has Claude Code. It opens a page here; click Connect.')),
       step(wss.length > 0, 'Create a workspace', h('p', { class: 'muted' }, 'One per repository: give it a name and the repository address (the URL you would clone).')),
       step(false, 'Invite your team', h('p', { class: 'muted' }, 'Open the workspace and click Invite people. Send the link; they click it and they are in.')))),
     devs.length > 0 && h('p', { class: 'muted' }, 'Your computers: ', devs.map(d => h('span', { class: 'dev' }, dot(d.online ? 'idle' : 'stopped'), d.name, d.online ? '' : ' (offline)'))),
@@ -373,8 +373,8 @@ function setupPanel(wid, computers) {
   });
   return h('section', { class: 'panel setup' }, h('h3', {}, 'Set up on your computer'),
     !online.length
-      ? h('p', { class: 'muted' }, 'None of your computers is connected. Start Murmur on the computer that has Claude Code; it opens a page here where you click Connect.')
-      : [h('p', { class: 'muted' }, 'Murmur finds your copy of this repository on that computer, or downloads one.'),
+      ? h('p', { class: 'muted' }, 'None of your computers is connected. Start Overprint on the computer that has Claude Code; it opens a page here where you click Connect.')
+      : [h('p', { class: 'muted' }, 'Overprint finds your copy of this repository on that computer, or downloads one.'),
         h('div', { class: 'btns' }, online.map(c => h('button', { onclick: link(c.id) }, `Set up on ${c.name}`))),
         h('details', {}, h('summary', {}, 'Use a specific folder'),
           form([{ n: 'clonePath', p: 'Folder, e.g. ~/code/my-repo', req: true }], async d => link(online[0].id, d)(), 'Use this folder'))]);
@@ -683,7 +683,7 @@ async function viewPeople(wid) {
       dot(d.online ? 'idle' : 'stopped'), h('b', {}, d.name), h('span', { class: 'muted' }, ` ${short(d.id)}`, v(d, 'lastSeenAt') && ` · seen ${new Date(v(d, 'lastSeenAt')).toLocaleString()}`),
       v(d, 'revokedAt') ? h('span', { class: 'badge' }, 'revoked')
         : h('button', { class: 'danger small', onclick: act(async () => { if (confirm(`Revoke device "${d.name}"? Its node is disconnected immediately.`)) await api('DELETE', `/api/devices/${E(d.id)}`); }) }, 'Revoke'))))
-      : h('p', { class: 'muted' }, 'No devices. Run `murmur login <hub-url>` on your machine.'));
+      : h('p', { class: 'muted' }, 'No devices. Run `overprint login <hub-url>` on your machine.'));
 }
 
 show();

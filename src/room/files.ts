@@ -62,7 +62,7 @@ export function fileTools(cwd: string, o: { fullAccess?: boolean; signal?: Abort
     if (f.st && !f.st.isFile()) throw new Error(`${f.rel} is a folder, not a file`);
     if (Buffer.byteLength(text) > MAX_FILE) throw new Error('A shared file can be at most 2 MB');
     mkdirSync(dirname(f.abs), { recursive: true });
-    const tmp = join(dirname(f.abs), `.murmur-tmp-${newId()}`); // a name folder sync ignores
+    const tmp = join(dirname(f.abs), `.overprint-tmp-${newId()}`); // a name folder sync ignores
     try {
       writeFileSync(tmp, text, { mode: f.st ? f.st.mode & 0o777 : 0o666 });
       // Windows refuses to rename over a file an editor holds open; write in place instead.

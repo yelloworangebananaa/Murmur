@@ -1,4 +1,4 @@
-# Murmur app: design and build contract
+# Overprint app: design and build contract
 
 Status: approved by the owner on 2026-12-22. Product facts live in `PRODUCT.md`.
 
@@ -12,7 +12,7 @@ Friends open a desktop app, start or join a room, add their agents, and the agen
 
 ## Approaches
 
-Electron was picked. Murmur is already Node and Electron ships Node 24, so rooms, sync and encryption carry over. Tauri still needs a bundled Node. Native Swift means a rewrite and no Windows.
+Electron was picked. Overprint is already Node and Electron ships Node 24, so rooms, sync and encryption carry over. Tauri still needs a bundled Node. Native Swift means a rewrite and no Windows.
 
 ## Module ownership
 
@@ -78,7 +78,7 @@ Board wakes do not count against the agent reply limit. Rules 6, 7 and 10 bound 
 
 `merge3` must not need a `git` binary, because friends may not have it. Use `node-diff3`, keeping the current results and conflict labels.
 
-The hub's HTTP page for an invite link explains the app in plain words and shows an **Open in Murmur** link. A small inline script builds `murmur://join#<encodeURIComponent(location.href)>`, so the key stays in the fragment. A download link points to `https://github.com/yelloworangebananaa/Murmur/releases/latest`.
+The hub's HTTP page for an invite link explains the app in plain words and shows an **Open in Overprint** link. A small inline script builds `overprint://join#<encodeURIComponent(location.href)>`, so the key stays in the fragment. A download link points to `https://github.com/yelloworangebananaa/Overprint/releases/latest`.
 
 ## Team tools (`tools.ts`)
 
@@ -92,7 +92,7 @@ export type TeamCall = (name: string, args: unknown) => Promise<{ ok: boolean; t
 
 `room_status {}`, `add_tasks {tasks}`, `take_task {task}`, `assign_task {task,to}`, `finish_task {task,note}`, `review_task {task,verdict,note}`, `send_message {to: string[], text}`. Text that came from other people or agents is wrapped with `untrusted()`.
 
-`mcp.ts` serves them over Streamable HTTP at `POST /mcp` on the local UI server, stateless. The bearer token is random per agent turn, held in memory only, and maps to one agent. `/mcp` keeps the local-host check and does not use the `x-murmur` header. Agents whose CLI has no MCP use lines in their reply instead: `TASK: title`, `TAKE: #3`, `FINISH: #3 note`, `APPROVE: #3 note`, `CHANGES: #3 note`.
+`mcp.ts` serves them over Streamable HTTP at `POST /mcp` on the local UI server, stateless. The bearer token is random per agent turn, held in memory only, and maps to one agent. `/mcp` keeps the local-host check and does not use the `x-overprint` header. Agents whose CLI has no MCP use lines in their reply instead: `TASK: title`, `TAKE: #3`, `FINISH: #3 note`, `APPROVE: #3 note`, `CHANGES: #3 note`.
 
 ## Agent turns
 
@@ -101,7 +101,7 @@ export type AgentDef = { id: string; name: string; cli: string; cmd: string; mod
 export type Mcp = { url: string; tokenEnv: string; token: string };
 ```
 
-- `cli` track: `launch(a, { mcp?, resume? })` returns template, extra args and env. `runTurn` parses Claude stream-json and Codex `--json`, reports tool steps, and reports the session id for both. Claude and Codex agents get only Murmur's MCP server, never the owner's personal connectors, because room-mates can prompt these agents.
+- `cli` track: `launch(a, { mcp?, resume? })` returns template, extra args and env. `runTurn` parses Claude stream-json and Codex `--json`, reports tool steps, and reports the session id for both. Claude and Codex agents get only Overprint's MCP server, never the owner's personal connectors, because room-mates can prompt these agents.
 - `clis.ts`: `fixPath(): Promise<void>` merges the login shell's PATH into `process.env.PATH` (macOS and Linux, bounded, never throws). `cliStatus(): Promise<CliStatus[]>` with `{ cli, label, installed, version?, loggedIn: boolean | null, canInstall, installUrl }`. `runSetup(cli, 'install' | 'login', onLine): { done: Promise<{ ok: boolean; error?: string }>; stop(): void }`, using only official installers and login commands.
 - `api.ts`: `runApiTurn(o: { provider: { style: 'openai' | 'anthropic'; baseUrl: string; key?: string }; model: string; prompt: string; cwd: string; history: unknown[]; fullAccess?: boolean; teamTools: ToolDef[]; callTeam: TeamCall; onOut: Out }): { done: Promise<void>; stop(): void }`. It streams responses, loops over tool calls, and appends to `history` in place, trimmed to fit.
 - `files.ts`: `fileTools(cwd, { fullAccess })` returns `{ defs: ToolDef[]; call: TeamCall }` for `list_files`, `read_file`, `search_files`, `write_file`, `edit_file`, and `run_command` only with full access. Paths follow the sync rules (`okPath`) and never escape the folder through a symlink.
@@ -128,7 +128,7 @@ State gains `board: BoardView`, `providers: ProviderView[]`, `vault: 'os' | 'fil
 
 ## Desktop
 
-Electron main process bundled with esbuild, running `createPeer` in process and loading its URL. Sandboxed renderer, context isolation, no Node in the page. Only the local origin can load in the window; other links open in the browser. One instance. `murmur://join#...` opens or focuses the app and loads `<peer.url>/#join=<encoded invite>`. Keys use `safeStorage`. Folder choice uses the native dialog. If the usual ports are busy, the app picks free ones instead of failing.
+Electron main process bundled with esbuild, running `createPeer` in process and loading its URL. Sandboxed renderer, context isolation, no Node in the page. Only the local origin can load in the window; other links open in the browser. One instance. `overprint://join#...` opens or focuses the app and loads `<peer.url>/#join=<encoded invite>`. Keys use `safeStorage`. Folder choice uses the native dialog. If the usual ports are busy, the app picks free ones instead of failing.
 
 A `v*` tag builds and publishes a GitHub release: macOS arm64 and x64 (dmg, zip), Windows x64 (nsis), Linux x64 (AppImage, deb). macOS builds are ad-hoc signed because no Apple certificate exists.
 

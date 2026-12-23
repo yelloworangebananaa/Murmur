@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { createProviders, fileVault, type Vault } from '../src/room/providers.ts';
 
 const KEY = 'sk-test-abcdefghijklmnop1234';
-const temp = () => mkdtempSync(join(tmpdir(), 'murmur-prov-'));
+const temp = () => mkdtempSync(join(tmpdir(), 'overprint-prov-'));
 const vault: Vault = { kind: 'file', seal: s => Buffer.from(s).toString('hex'), open: s => Buffer.from(s, 'hex').toString() };
 const closers: (() => void)[] = [];
 after(() => closers.forEach(f => f()));

@@ -75,7 +75,7 @@ test('room: chat is capped per 10 s; file sync is not', () => {
 });
 
 test('hub: an address with too many wrong links is locked out', async () => {
-  const hub = await createRoomHub({ dataDir: mkdtempSync(join(tmpdir(), 'murmur-room-')), port: 0, host: '127.0.0.1' });
+  const hub = await createRoomHub({ dataDir: mkdtempSync(join(tmpdir(), 'overprint-room-')), port: 0, host: '127.0.0.1' });
   const { id } = hub.createRoom('r');
   const tryKey = () => connect(new WebSocket(`ws://127.0.0.1:${hub.port}/ws`), id, 'wrong', { peerId: 'p', name: 'x', folder: '' });
   try {
@@ -204,12 +204,12 @@ test('room: board and lead are saved with the room', () => {
 });
 
 test('hub: the invite page explains itself and hands the link to the app without sending the key anywhere', async () => {
-  const hub = await createRoomHub({ dataDir: mkdtempSync(join(tmpdir(), 'murmur-room-')), port: 0, host: '127.0.0.1' });
+  const hub = await createRoomHub({ dataDir: mkdtempSync(join(tmpdir(), 'overprint-room-')), port: 0, host: '127.0.0.1' });
   try {
     const res = await fetch(`http://127.0.0.1:${hub.port}/r/abc`), html = await res.text();
-    assert.match(html, /Open in Murmur/);
-    assert.match(html, /'murmur:\/\/join#' \+ encodeURIComponent\(location\.href\)/);
-    assert.match(html, /https:\/\/github\.com\/yelloworangebananaa\/Murmur\/releases\/latest/);
+    assert.match(html, /Open in Overprint/);
+    assert.match(html, /'overprint:\/\/join#' \+ encodeURIComponent\(location\.href\)/);
+    assert.match(html, /https:\/\/github\.com\/yelloworangebananaa\/Overprint\/releases\/latest/);
     assert.doesNotMatch(html, /npm|terminal/i);
     assert.match(res.headers.get('content-security-policy')!, /default-src 'none'/);
     assert.equal(res.headers.get('referrer-policy'), 'no-referrer');

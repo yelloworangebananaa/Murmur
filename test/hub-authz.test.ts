@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { createHub } from '../src/hub/server.ts';
 import { sha256 } from '../src/shared.ts';
 
-const hub = await createHub({ dataDir: mkdtempSync(join(tmpdir(), 'murmur-authz-')), port: 0 });
+const hub = await createHub({ dataDir: mkdtempSync(join(tmpdir(), 'overprint-authz-')), port: 0 });
 after(() => hub.close());
 const run = (sql: string, ...a: any[]) => hub.db.prepare(sql).run(...a);
 
@@ -21,8 +21,8 @@ for (const [u, role] of USERS) {
   if (role) run('INSERT INTO member (workspace_id, user_id, role) VALUES (?,?,?)', W, u, role);
 }
 for (const [d, u] of [['devE', 'eddie'], ['devD2', 'ed2']]) run('INSERT INTO device (id, user_id, name, token_hash) VALUES (?,?,?,?)', d, u, d, sha256('tok-' + d));
-run(`INSERT INTO session (id, workspace_id, title, branch, created_by, created_at) VALUES (?,?,'s','murmur/s','eddie',0)`, S, W);
-run(`INSERT INTO session (id, workspace_id, title, branch, status, created_by, created_at) VALUES (?,?,'s2','murmur/s2','finished','eddie',0)`, S2, W);
+run(`INSERT INTO session (id, workspace_id, title, branch, created_by, created_at) VALUES (?,?,'s','overprint/s','eddie',0)`, S, W);
+run(`INSERT INTO session (id, workspace_id, title, branch, status, created_by, created_at) VALUES (?,?,'s2','overprint/s2','finished','eddie',0)`, S2, W);
 for (const l of [LE, LH]) run(`INSERT INTO lane (id, session_id, owner_user_id, device_id, mode, status, created_at) VALUES (?,?,'eddie','devE','request','running',0)`, l, S);
 run(`INSERT INTO plan_step (id, session_id, ord, text) VALUES (?,?,0,'x')`, ST, S);
 run(`INSERT INTO task (id, workspace_id, title, created_at) VALUES (?,?,'t',0)`, T, W);
@@ -31,8 +31,8 @@ run(`INSERT INTO memory (workspace_id, body, created_at) VALUES (?, 'm', 0)`, W)
 run(`INSERT INTO conflict (id, session_id, path, lane_a, lane_b, created_at) VALUES (?,?,'p',?,?,0)`, K, S, LE, LE);
 
 type P = { cookie?: string; bearer?: string };
-const PRINCIPALS: [string, P][] = [['anon', {}], ...USERS.map(([u]) => [u, { cookie: `murmur_sid=sid-${u}` }] as [string, P]), ['devE', { bearer: 'tok-devE' }], ['devD2', { bearer: 'tok-devD2' }]];
-async function call(p: P, method: string, path: string, body?: unknown, headers: Record<string, string> = { 'x-murmur-csrf': '1', 'content-type': 'application/json' }) {
+const PRINCIPALS: [string, P][] = [['anon', {}], ...USERS.map(([u]) => [u, { cookie: `overprint_sid=sid-${u}` }] as [string, P]), ['devE', { bearer: 'tok-devE' }], ['devD2', { bearer: 'tok-devD2' }]];
+async function call(p: P, method: string, path: string, body?: unknown, headers: Record<string, string> = { 'x-overprint-csrf': '1', 'content-type': 'application/json' }) {
   const r = await fetch(hub.url + path, {
     method, body: body === undefined ? undefined : JSON.stringify(body),
     headers: { ...headers, ...(p.cookie ? { cookie: p.cookie } : {}), ...(p.bearer ? { authorization: `Bearer ${p.bearer}` } : {}) },
@@ -120,7 +120,7 @@ test('CSRF header and JSON content type on cookie/anon mutations; device-flow an
   const eddie = PRINCIPALS.find(([n]) => n === 'eddie')![1];
   assert.equal(await call(eddie, 'POST', '/api/workspaces', {}, { 'content-type': 'application/json' }), 403);
   assert.equal(await call({}, 'POST', '/api/login', {}, { 'content-type': 'application/json' }), 403);
-  assert.equal(await call(eddie, 'POST', '/api/workspaces', {}, { 'x-murmur-csrf': '1', 'content-type': 'text/plain' }), 415);
+  assert.equal(await call(eddie, 'POST', '/api/workspaces', {}, { 'x-overprint-csrf': '1', 'content-type': 'text/plain' }), 415);
   assert.equal(await call(eddie, 'GET', `/api/workspaces/${W}`, undefined, {}), 200);
   assert.equal(await call({}, 'POST', '/api/device/start', {}, {}), 400);
   assert.equal(await call({}, 'POST', '/api/device/poll', {}, {}), 410);

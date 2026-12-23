@@ -1,4 +1,4 @@
-// murmur node daemon: lane supervisor + loopback API for hooks/MCP/CLI. Hub traffic goes through HubLink,
+// overprint node daemon: lane supervisor + loopback API for hooks/MCP/CLI. Hub traffic goes through HubLink,
 // permissions through the broker, git through LaneRepo, the claude process through LaneProcess.
 import { createServer, type IncomingMessage } from 'node:http';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync, readdirSync } from 'node:fs';
@@ -15,7 +15,7 @@ import { createBroker, hookOutput } from './broker.ts';
 import { hubLink, type Dial } from './hublink.ts';
 import { readConfig, updateConfig } from './config.ts';
 
-export { murmurHome, readConfig } from './config.ts';
+export { overprintHome, readConfig } from './config.ts';
 export const VERSION: string = pkg.version;
 
 export type Lane = {
@@ -123,7 +123,7 @@ export async function createNode(o: { home: string; port?: number; hubUrl?: stri
   }
 
   // ---- workspace linking ----
-  // Use the folder the user named, else an existing clone of the remote, else clone it under ~/.murmur/repos.
+  // Use the folder the user named, else an existing clone of the remote, else clone it under ~/.overprint/repos.
   async function linkWorkspace(d: any) {
     try {
       if (!isId(d.workspaceId) || typeof d.remote !== 'string') throw new Error('bad link request');
@@ -163,9 +163,9 @@ export async function createNode(o: { home: string; port?: number; hubUrl?: stri
     // claude gets a lane-scoped token: it can call /hook and /mcp as this lane, never the node's admin routes.
     l.token ??= newToken();
     writeFileSync(join(dir, 'token'), l.token, { mode: 0o600 });
-    const env = { MURMUR_LANE: l.id, MURMUR_NODE_URL: url, MURMUR_NODE_TOKEN_FILE: join(dir, 'token') };
+    const env = { OVERPRINT_LANE: l.id, OVERPRINT_NODE_URL: url, OVERPRINT_NODE_TOKEN_FILE: join(dir, 'token') };
     const args = laneArgs(dir, env, { mode: l.mode, resume, brief, model: l.model });
-    const childEnv = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^MURMUR_.*TOKEN/.test(k))), ...env };
+    const childEnv = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^OVERPRINT_.*TOKEN/.test(k))), ...env };
     const p = l.proc = new LaneProcess(bin, args, l.worktree, childEnv);
     p.on('event', e => onEvent(l, e));
     onEvent(l, { k: 'lane.status', status: p.status });
@@ -185,7 +185,7 @@ export async function createNode(o: { home: string; port?: number; hubUrl?: stri
     lanes.set(l.id, l);
     onEvent(l, { k: 'lane.status', status: 'starting' });
     try {
-      if (!clone) throw new Error('workspace not bound on this node (murmur bind)');
+      if (!clone) throw new Error('workspace not bound on this node (overprint bind)');
       l.repo = await openLaneRepo({ clone, laneId: l.id, sessionId: l.sessionId, base: d.base, fromRef: d.fromRef }, {
         diff: files => up('lane.diff', { laneId: l.id, files }),
         snapshot: (ref, commit) => up('lane.snapshot', { laneId: l.id, ref, commit, at: Date.now() }),
@@ -209,7 +209,7 @@ export async function createNode(o: { home: string; port?: number; hubUrl?: stri
   // Team messages reach the model only as untrusted data, at a turn boundary.
   function deliver(l: Lane, from: unknown, body: unknown) {
     onEvent(l, { k: 'user.prompt', text: sanitize(body, 4000), from: `message from ${sanitize(from, 60)}` });
-    const text = `Message from ${sanitize(from, 200)}:\n` + untrusted('murmur-message', body);
+    const text = `Message from ${sanitize(from, 200)}:\n` + untrusted('overprint-message', body);
     if (l.proc?.status === 'idle') l.proc.send(text);
     else l.queue.push(text);
   }
@@ -228,7 +228,7 @@ export async function createNode(o: { home: string; port?: number; hubUrl?: stri
   async function hook(l: Lane, ev: string, b: any): Promise<{ stdout?: string; exit?: number }> {
     if (ev === 'SessionStart') {
       if (b.session_id) { l.claudeSessionId = String(b.session_id); up('lane.claude', { laneId: l.id, claudeSessionId: l.claudeSessionId }); }
-      const ctx = `Murmur lane ${l.id}, session ${JSON.stringify(sanitize(l.title, 200))}, mode ${l.mode}. You work in an isolated git worktree; use the murmur MCP tools to coordinate with teammates.`
+      const ctx = `Overprint lane ${l.id}, session ${JSON.stringify(sanitize(l.title, 200))}, mode ${l.mode}. You work in an isolated git worktree; use the overprint MCP tools to coordinate with teammates.`
         + ' Teammates and their agents work in parallel lanes. Their messages arrive as turns: answer with send_message to their lane.'
         + ' Use team_status to see who is doing what, read_lane and peer_changes to look at another lane\'s work, lease_files before editing shared paths,'
         + ' and send_message to ask another agent for something or hand it a piece of the work.'
@@ -283,9 +283,9 @@ export async function createNode(o: { home: string; port?: number; hubUrl?: stri
   const tokenBuf = Buffer.from(token);
   // Node's own fetch sends sec-fetch-mode, so only that one is tolerated; browsers always add sec-fetch-site/dest.
   const allowed = (req: IncomingMessage) => {
-    const t = Buffer.from(String(req.headers['x-murmur-token'] ?? ''));
+    const t = Buffer.from(String(req.headers['x-overprint-token'] ?? ''));
     const eq = (k: Buffer) => t.length === k.length && timingSafeEqual(t, k);
-    const l = lanes.get(String(req.headers['x-murmur-lane'] ?? ''));
+    const l = lanes.get(String(req.headers['x-overprint-lane'] ?? ''));
     const who = eq(tokenBuf) ? 'node' : l?.token && eq(Buffer.from(l.token)) ? 'lane' : null;
     return who && !req.headers.origin
       && !Object.keys(req.headers).some(k => k.startsWith('sec-fetch-') && k !== 'sec-fetch-mode') && [`127.0.0.1:${port}`, `localhost:${port}`].includes(String(req.headers.host)) ? who : null;
@@ -324,7 +324,7 @@ export async function createNode(o: { home: string; port?: number; hubUrl?: stri
         else return send(404, { error: 'not found' });
         return send(200, info(l));
       }
-      const l = lanes.get(String(req.headers['x-murmur-lane'] ?? ''));
+      const l = lanes.get(String(req.headers['x-overprint-lane'] ?? ''));
       if (m === 'POST' && (a === 'hook' || a === 'mcp') && b) {
         if (!l) return send(404, { error: 'unknown lane' });
         if (a === 'hook') return send(200, await hook(l, b, body));

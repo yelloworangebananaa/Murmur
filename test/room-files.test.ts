@@ -9,7 +9,7 @@ import { fileTools } from '../src/room/files.ts';
 import { MAX_FILE } from '../src/room/room.ts';
 
 const POSIX = process.platform !== 'win32';
-const temp = () => mkdtempSync(join(tmpdir(), 'murmur-files-'));
+const temp = () => mkdtempSync(join(tmpdir(), 'overprint-files-'));
 function make(files: Record<string, string | Buffer> = {}, o: Parameters<typeof fileTools>[1] = {}) {
   const dir = temp();
   for (const [p, s] of Object.entries(files)) { mkdirSync(join(dir, p, '..'), { recursive: true }); writeFileSync(join(dir, p), s); }
@@ -46,7 +46,7 @@ test('list and read: nested files, paging, absolute paths inside the folder', as
 
 test('paths that are not shared, or not in the folder, are refused by every tool', async () => {
   const x = make({ '.env': 'SECRET=1', '.git/config': 'x', '.claude/settings.json': '{}' });
-  for (const path of ['../x', '/etc/passwd', 'a/../../x', '.env', '.git/config', '.GIT/config', '.claude/settings.json', '.murmur/known.json', 'C:/x', 'k.pem', '', 5, undefined, 'a\0b']) {
+  for (const path of ['../x', '/etc/passwd', 'a/../../x', '.env', '.git/config', '.GIT/config', '.claude/settings.json', '.overprint/known.json', 'C:/x', 'k.pem', '', 5, undefined, 'a\0b']) {
     await x.no('read_file', { path }, /path|shared/i);
     await x.no('write_file', { path, content: 'x' }, /path|shared/i);
     await x.no('edit_file', { path, old_text: 'a', new_text: 'b' }, /path|shared/i);

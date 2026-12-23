@@ -1,8 +1,9 @@
-<!-- Murmur: two birds of a murmuration, flying together. The near one is also the letter m. -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 824 824">
-  <rect width="824" height="824" rx="184" fill="#11493C"/>
-  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M150 640 C158 430 356 372 392 596 C420 356 640 372 676 566" stroke="#F7ECD2" stroke-width="104"/>
-    <path d="M430 262 C442 166 540 142 560 244 C574 132 684 140 706 224" stroke="#FFB52E" stroke-width="68"/>
-  </g>
+<!-- Overprint: a person (the disc) and an agent (the rounded square) printed over each other. Where they overlap is the work they share.
+     The overlap is its own path, so the mark never depends on blending, and one ink works too: leave the overlap out. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <rect width="100" height="100" rx="22.4" fill="#F4F6F5"/>
+  <defs><clipPath id="disc"><circle cx="40.5" cy="40.5" r="26.5"/></clipPath></defs>
+  <rect x="39.5" y="39.5" width="46.5" height="46.5" rx="11.6" fill="#FF5C9E"/>
+  <circle cx="40.5" cy="40.5" r="26.5" fill="#2F5FD0"/>
+  <rect x="39.5" y="39.5" width="46.5" height="46.5" rx="11.6" fill="#2F2280" clip-path="url(#disc)"/>
 </svg>

@@ -1,6 +1,6 @@
 // The work pane: the shared task list, and the live project files.
 import hljs from './hl.js';
-import { $, el, icon, api, attempt, ask, choice, keyed, safeInk, store, overprint, textOn } from './ui.js';
+import { $, el, icon, api, attempt, ask, choice, cursor, isDark, keyed, safeInk, store, overprint, textOn } from './ui.js';
 
 let S = null;
 export const inkOf = id => (S?.agents.find(a => a.id === id) ?? S?.peers.find(p => p.id === id))?.color; // people can own and review tasks too
@@ -24,7 +24,7 @@ function mark(t) {
 }
 function sub(t) {
   if (t.needsPerson) return t.needsPerson;
-  if (t.status === 'doing') return `${t.owner?.name ?? 'Someone'} is on it`;
+  if (t.status === 'doing') return t.now ? `${t.owner.name}: ${t.now}` : `${t.owner?.name ?? 'Someone'} is on it`;
   if (t.status === 'review') return t.reviewer ? `${t.reviewer.name} is checking ${t.owner?.name ?? 'the'}${t.owner ? '’s' : ''} work` : 'Waiting for a reviewer';
   if (t.status === 'done') return t.owner ? `${t.owner.name}${t.reviewer ? `, checked by ${t.reviewer.name}` : ''}` : '';
   if (t.waiting.length) return `Waits for ${t.waiting.map(n => '#' + n).join(', ')}`;
@@ -37,7 +37,7 @@ function row(t) {
     open.has(t.id) ? open.delete(t.id) : open.add(t.id);
     body.hidden = !open.has(t.id); head.setAttribute('aria-expanded', String(open.has(t.id)));
   } }, mark(t), el('span', { className: 't-main' }, el('span', { className: 't-title', textContent: t.title }), el('span', { className: 't-sub', textContent: sub(t) })),
-    el('span', { className: 't-state', textContent: t.needsPerson ? 'Needs you' : STATUS[t.status] }), el('span', { className: 't-n', textContent: `#${t.n}` }));
+    el('span', { className: 't-state' }, el('b', { textContent: t.needsPerson ? 'Needs you' : STATUS[t.status] }), el('span', { textContent: `#${t.n}` })));
 
   const stuck = t.needsPerson && t.status === 'todo';
   const who = el('select', { 'aria-label': `Who does task ${t.n}`, onchange: () => !stuck && act({ op: 'assign', task: t.n, to: who.value || null }) },
@@ -69,32 +69,50 @@ function row(t) {
       el('button', { type: 'button', className: 'quiet', textContent: 'Remove', onclick: async () => {
         if (t.status === 'done' || await ask('Remove this task?', `“${t.title}” is not done yet. Files that were already changed stay as they are.`, 'Remove task', true)) act({ op: 'remove', task: t.n });
       } }))].filter(Boolean));
-  return el('li', { className: `task ${t.status}${t.needsPerson ? ' stuck' : ''}` }, head, body);
+  return el('li', { className: `task ${t.status}${t.needsPerson ? ' stuck' : ''}`, ink: safeInk(t.ownerInk) }, head, body);
 }
-const darkMode = matchMedia('(prefers-color-scheme: dark)'); // the check on a done task picks its color from the theme
-darkMode.addEventListener('change', () => S && tasksView(S));
+document.addEventListener('theme', () => S && tasksView(S)); // the check on a done task picks its color from the theme
+// The job as a chain of discs, one per task: a dashed outline, a ring once someone works on it, a thicker one in review,
+// solid when done. Discs are kept and changed in place, so they fill in rather than blink.
+function chain(box, tasks) {
+  while (box.children.length > tasks.length) box.lastChild.remove();
+  tasks.forEach((t, i) => {
+    const d = box.children[i] ?? box.appendChild(el('i'));
+    d.className = t.needsPerson ? 'stuck' : t.status; d.style.setProperty('--ink-c', safeInk(inkOf(t.owner?.id))); d.style.setProperty('--i', i);
+  });
+  box.setAttribute('aria-label', `${tasks.filter(t => t.status === 'done').length} of ${tasks.length} tasks done`);
+}
+// What the owner is doing right now, unless that is only the title again.
+const nowOf = t => { const a = t.status === 'doing' && S.agents.find(x => x.id === t.owner?.id); return a && a.status === 'working' && a.doing && a.doing !== 'thinking' && a.doing !== t.title.slice(0, 200) ? a.doing : ''; };
+function reveal(id) {
+  const li = $('tasks').querySelector(`[data-key="${CSS.escape(id)}"]`), head = li?.querySelector('.t-head');
+  if (head?.getAttribute('aria-expanded') === 'false') head.click();
+  li?.scrollIntoView({ block: 'nearest' }); li?.querySelector('textarea')?.focus();
+}
 export function tasksView(state) {
   S = state;
   const { tasks = [], lead } = S.board ?? {}, box = $('tasks'), left = tasks.filter(t => t.status !== 'done').length;
   const alone = S.agents.length === 0;
-  if (!box.firstChild) box.append(el('div', { className: 'job' }), el('ol', { className: 't-list' }), el('div', { className: 'blank' }));
+  if (!box.firstChild) box.append(el('div', { className: 'job' }, el('div', { className: 'job-line' }), el('div', { className: 'chain', role: 'img' })), el('ol', { className: 't-list' }), el('div', { className: 'blank' }));
   const [job, list, blank] = box.children;
   $('w-tasks').replaceChildren('Tasks', left ? el('span', { className: 'count', textContent: left }) : '');
   job.hidden = !tasks.length; list.hidden = !tasks.length; blank.hidden = !!tasks.length;
   if (!tasks.length) {
     const text = alone ? 'Add an agent first. Then write what you want built, and the lead splits it into tasks here.' : 'Write what you want built and send it as a team task. The lead splits it here, and the others pick up the parts.';
-    if (blank.textContent !== text) blank.replaceChildren(el('p', { textContent: text }));
-    list.replaceChildren(); return;
+    if (blank.textContent !== text) blank.replaceChildren(el('div', { className: 'inks', 'aria-hidden': 'true' }, el('i'), el('i'), el('i')), el('p', { textContent: text }));
+    list.replaceChildren(); job.classList.remove('finished', 'fresh'); return;
   }
   const numbers = new Map(tasks.map(t => [t.n, t]));
   const names = S.agents.map(a => a.name);
-  const strip = el('div', { className: 'strip', role: 'img', 'aria-label': `${tasks.length - left} of ${tasks.length} tasks done` },
-    ...tasks.map(t => el('i', { className: t.needsPerson ? 'stuck' : t.status, ink: safeInk(inkOf(t.owner?.id)) })));
-  const leadName = S.agents.find(a => a.id === lead)?.name;
-  job.replaceChildren(el('div', { className: 'job-line' }, el('span', { textContent: `${tasks.length - left} of ${tasks.length} done` }),
-    leadName && el('span', { className: 'dim', textContent: `${leadName} leads` }),
-    tasks.length > left && el('button', { type: 'button', className: 'link', textContent: 'Clear done', onclick: () => act({ op: 'clear' }) })), strip);
-  keyed(list, tasks.map(t => ({ ...t, ownerInk: inkOf(t.owner?.id), reviewerInk: inkOf(t.reviewer?.id), people: names, dark: darkMode.matches, waiting: t.after.filter(n => numbers.get(n) && numbers.get(n).status !== 'done') })), t => t.id, row);
+  const leadName = S.agents.find(a => a.id === lead)?.name, stuck = tasks.filter(t => t.needsPerson && t.status !== 'done');
+  // Fresh: it was finished just now, while someone could be looking.
+  job.classList.toggle('fresh', !left && job.dataset.left > 0); job.classList.toggle('finished', !left); job.dataset.left = left;
+  job.firstChild.replaceChildren(el('strong', { textContent: left ? `${tasks.length - left} of ${tasks.length} done` : tasks.length > 1 ? `All ${tasks.length} done` : 'Done' }),
+    tasks.length > left ? el('button', { type: 'button', className: 'link', textContent: 'Clear done', onclick: () => act({ op: 'clear' }) }) : '',
+    left && (leadName || stuck.length) ? el('div', { className: 'job-sub' }, leadName && el('span', { textContent: `${leadName} leads` }),
+      stuck.length > 0 && el('button', { type: 'button', className: 'needs', textContent: `${stuck.length} ${stuck.length === 1 ? 'needs' : 'need'} you`, onclick: () => reveal(stuck[0].id) })) : '');
+  chain(job.lastChild, tasks);
+  keyed(list, tasks.map(t => ({ ...t, ownerInk: inkOf(t.owner?.id), reviewerInk: inkOf(t.reviewer?.id), people: names, dark: isDark(), now: nowOf(t), waiting: t.after.filter(n => numbers.get(n) && numbers.get(n).status !== 'done') })), t => t.id, row);
 }
 
 // ---------------- files ----------------
@@ -142,29 +160,73 @@ function changed(a, b) {
   return new Set(b.slice(s, y).flatMap((l, i) => old.has(l) ? [] : [s + i]));
 }
 const MAX_LINES = 5000;
+// Writes the file into the viewer, touching only the lines that differ, so it can keep up with someone typing.
+function paint(text, path, { hot = new Set(), caret } = {}) {
+  const box = $('code'), html = caret && text.length > 50e3 ? text.split('\n').map(esc) : highlight(text, path), n = Math.min(html.length, MAX_LINES);
+  for (const x of box.querySelectorAll(':scope > :not(.ln), .cur')) x.remove();
+  while (box.children.length > n) box.lastChild.remove();
+  for (let i = 0; i < n; i++) {
+    const l = box.children[i] ?? box.appendChild(el('span', { className: 'ln' })), h = html[i] || ' ';
+    if (l.html !== h) l.innerHTML = l.html = h; // h is escaped by esc or hljs
+    l.classList.toggle('hot', hot.has(i));
+  }
+  if (html.length > n) box.append(el('p', { className: 'help', textContent: `Showing the first ${MAX_LINES} of ${html.length} lines.` }));
+  if (caret) box.children[caret.line]?.append(caret.node); // ponytail: at the end of the line, also when it edits the middle of one
+}
 async function load(path, edit) {
-  const mine = ++seq, same = path === openPath;
+  const mine = ++seq, same = path === openPath, box = $('code');
   openPath = path;
   $('tree').hidden = true; $('viewer').hidden = false;
   $('v-path').textContent = path; $('v-path').title = path;
-  if (!same) $('v-by').textContent = '';
+  if (!same) { $('v-by').textContent = ''; openLines = []; }
   if (edit) $('v-by').textContent = `Edited by ${edit.by}`;
   const r = await fetch(`/api/file?path=${encodeURIComponent(path)}`).catch(() => null), j = await r?.json().catch(() => ({})) ?? {};
   if (mine !== seq) return; // a newer open or edit won
-  const box = $('code');
-  if (!r?.ok || j.binary) { openLines = []; return box.replaceChildren(el('div', { className: 'blank' }, el('p', { textContent: j.binary ? 'This is not a text file, so there is nothing to show.' : 'This file was deleted.' }))); }
-  const lines = j.text.split('\n'), html = highlight(j.text, path), hot = same && edit ? changed(openLines, lines) : new Set(), top = box.scrollTop;
-  const nodes = html.slice(0, MAX_LINES).map((h, i) => { const n = el('span', { className: hot.has(i) ? 'ln hot' : 'ln' }); n.innerHTML = h || ' '; return n; }); // h is escaped by esc or hljs
-  if (html.length > MAX_LINES) nodes.push(el('p', { className: 'help', textContent: `Showing the first ${MAX_LINES} of ${html.length} lines.` }));
+  drafted = '';
+  if (!r?.ok || j.binary) {
+    openLines = [];
+    if (!drawDraft()) box.replaceChildren(el('div', { className: 'blank' }, el('p', { textContent: j.binary ? 'This is not a text file, so there is nothing to show.' : 'This file was deleted.' })));
+    return;
+  }
+  const lines = j.text.split('\n'), hot = same && edit ? changed(openLines, lines) : new Set(), top = box.scrollTop;
   if (edit) box.style.setProperty('--ink-c', safeInk(edit.color));
-  box.replaceChildren(...nodes);
+  paint(j.text, path, { hot });
   box.scrollTop = same ? top : 0;
   openLines = lines;
+  if (drawDraft()) return;
   if (hot.size) {
     if (follow) box.querySelector('.hot')?.scrollIntoView({ block: 'center', behavior: reduce.matches ? 'auto' : 'smooth' });
     setTimeout(() => box.querySelectorAll('.hot').forEach(n => n.classList.remove('hot')), 1200);
   }
 }
+
+// An agent typing in a file: the text appears in its place, with the agent's cursor after it, before it is saved.
+const typists = new Map(); // agent name -> { a, d }, d being what it has typed so far
+let drafted = ''; // the agent whose text the viewer shows before it is in the file
+function drawDraft() {
+  const hit = [...typists.values()].find(x => x.d.path === openPath);
+  if (!hit) return false;
+  const { a, d } = hit, file = openLines.join('\n'), at = d.old === undefined ? 0 : file.indexOf(d.old);
+  if (at < 0) return false; // that edit is in the file already, or the file is not the one it knows
+  const before = file.slice(0, at) + d.text, node = cursor(a.color, a.name);
+  $('v-by').textContent = `${a.name} is typing`;
+  paint(before + (d.old === undefined ? '' : file.slice(at + d.old.length)), openPath, { caret: { line: before.split('\n').length - 1, node } });
+  drafted = a.name;
+  if (follow === a.name) node.scrollIntoView({ block: 'nearest' });
+  return true;
+}
+export function typeFile(a, d) {
+  const first = typists.get(a.name)?.d !== d;
+  typists.set(a.name, { a, d });
+  if (first) { lastEdit.set(a.name, d.path); tag(d.path, a.name, a.color); }
+  if (d.path === openPath) drawDraft();
+  else if (first && follow === a.name) load(d.path);
+}
+// The saved file takes over when it arrives. If the turn is over, whatever is on disk is the truth.
+export function typeEnd(name, over) { typists.delete(name); if (over && drafted === name && openPath) load(openPath); }
+// An edit that failed never arrives as a file, so its text goes when the agent stops working.
+export function typeStopped(agents) { if (drafted && agents.find(a => a.name === drafted)?.status !== 'working') typeEnd(drafted, true); }
+
 export function pick(p) {
   watch(null); show($('w-files'));
   const hit = S.files.includes(p) ? p : S.files.find(f => f.startsWith(p.replace(/\/?$/, '/')));
@@ -180,10 +242,11 @@ export function watch(name) {
   follow = name;
   $('v-follow').hidden = !name;
   $('v-follow').firstElementChild.textContent = name ? `Watching ${name}` : '';
+  const ink = safeInk(S?.agents.find(a => a.name === name)?.color); $('v-follow').style.setProperty('--ink-c', ink); $('v-follow').style.setProperty('--ink-t', textOn(ink));
   document.dispatchEvent(new CustomEvent('watching', { detail: name }));
   if (!name) return;
   show($('w-files'));
-  let p = lastEdit.get(name);
+  let p = typists.get(name)?.d.path ?? lastEdit.get(name);
   for (let i = S.feed.length - 1; !p && i >= 0; i--) if (S.feed[i].kind === 'tool' && S.feed[i].from === name) p = toolPath(S.feed[i])[1];
   if (p) return load(p);
   seq++; openLines = [];
@@ -197,18 +260,22 @@ export function toolPath(ev) {
   const m = /^(\S+)\s+(.*)$/.exec(ev.text);
   return m ? [m[1], S.files.find(f => m[2] === f || m[2].replaceAll('\\', '/').endsWith('/' + f)), m[2]] : [ev.text];
 }
+// A name tag in the tree for a few seconds.
+function tag(path, by, color) {
+  const mark = { by, color: safeInk(color) };
+  recent.set(path, mark);
+  setTimeout(() => { if (recent.get(path) === mark) { recent.delete(path); if (!$('tree').hidden) filesView(); } }, 8000);
+  if (!$('tree').hidden) filesView();
+}
 export function fileChanged(m) {
   if (m.by) lastEdit.set(m.by, m.path);
-  const mark = { by: m.by ?? '', color: safeInk(m.color) };
-  recent.set(m.path, mark);
-  setTimeout(() => { if (recent.get(m.path) === mark) { recent.delete(m.path); if (!$('tree').hidden) filesView(); } }, 8000);
+  tag(m.path, m.by ?? '', m.color);
   if (m.path === openPath) load(m.path, m);
   else if (follow && m.by === follow && !m.deleted) load(m.path, m);
-  else if (!$('tree').hidden) filesView();
 }
 export function followTool(ev) {
   if (follow !== ev.from) return;
   const [verb, p] = toolPath(ev);
   if (p && p !== openPath && /edit|write|read/i.test(verb)) load(p);
 }
-export function resetWork() { open.clear(); drafts.clear(); recent.clear(); lastEdit.clear(); $('tasks').replaceChildren(); closeFile(); show($('w-tasks')); }
+export function resetWork() { open.clear(); drafts.clear(); recent.clear(); lastEdit.clear(); typists.clear(); $('tasks').replaceChildren(); closeFile(); show($('w-tasks')); }

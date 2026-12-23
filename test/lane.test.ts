@@ -15,7 +15,7 @@ test('parser maps the real stream-json fixture', () => {
   const ev = lines.flatMap(parseLine);
   assert.deepEqual(ev.map(e => e.k), ['tool.start', 'tool.result', 'assistant.message', 'turn.end', 'tool.start', 'tool.result', 'assistant.message', 'turn.end']);
   assert.deepEqual(ev[0], { k: 'tool.start', id: 'toolu_01XfKru4RhnvFfvPCH68VDVo', name: 'Bash', input: { command: 'echo hi', description: 'Print hi' } });
-  assert.deepEqual(ev[1], { k: 'tool.result', id: 'toolu_01XfKru4RhnvFfvPCH68VDVo', isError: true, text: 'PreToolUse:Bash hook error: murmur says no bash' });
+  assert.deepEqual(ev[1], { k: 'tool.result', id: 'toolu_01XfKru4RhnvFfvPCH68VDVo', isError: true, text: 'PreToolUse:Bash hook error: overprint says no bash' });
   assert.match((ev[2] as any).text, /PINEAPPLE/);
   assert.equal((ev[3] as any).costUsd, 0.00996731);
   assert.equal((ev[3] as any).isError, false);
@@ -91,12 +91,12 @@ test('session id comes only from the init line; lines() splits and flushes', () 
 });
 
 test('laneArgs: hooks + mcp files, mode, resume, brief, validated model', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'murmur-lane-'));
-  const a = laneArgs(dir, { MURMUR_LANE: 'L' }, { mode: 'request', resume: 'R', brief: 'b', model: 'opus' });
+  const dir = mkdtempSync(join(tmpdir(), 'overprint-lane-'));
+  const a = laneArgs(dir, { OVERPRINT_LANE: 'L' }, { mode: 'request', resume: 'R', brief: 'b', model: 'opus' });
   assert.deepEqual(a.slice(a.indexOf('--permission-mode'), a.indexOf('--permission-mode') + 2), ['--permission-mode', 'default']);
   assert.deepEqual(a.slice(a.indexOf('--resume'), a.indexOf('--resume') + 2), ['--resume', 'R']);
   assert.equal(a.at(-1), 'opus');
-  assert.match(a[a.indexOf('--append-system-prompt') + 1], /murmur-untrusted-data provenance="handoff"/);
+  assert.match(a[a.indexOf('--append-system-prompt') + 1], /overprint-untrusted-data provenance="handoff"/);
   const settings = JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'));
   assert.equal(settings.hooks.PreToolUse[0].hooks[0].timeout, 600);
   assert.ok(!laneArgs(dir, {}, { mode: 'full', model: '--dangerously-skip-permissions' }).includes('--model'));

@@ -25,9 +25,9 @@ export type LaneRepo = Awaited<ReturnType<typeof openLaneRepo>>;
 
 export async function openLaneRepo(o: { clone: string; laneId: string; sessionId: string; base?: string; fromRef?: string },
   on: { diff(files: DiffFile[]): void; snapshot(ref: string, commit: string): void; error(text: string): void }) {
-  const ref = `refs/murmur/${o.sessionId}/${o.laneId}`;
+  const ref = `refs/overprint/${o.sessionId}/${o.laneId}`;
   if (o.fromRef) await fetchQuiet(o.clone, o.fromRef);
-  const worktree = await addWorktree(o.clone, o.laneId, `murmur/${o.sessionId}/${o.laneId}`, o.fromRef ?? o.base ?? 'HEAD');
+  const worktree = await addWorktree(o.clone, o.laneId, `overprint/${o.sessionId}/${o.laneId}`, o.fromRef ?? o.base ?? 'HEAD');
   const head = (await git(worktree, ['rev-parse', 'HEAD'])).out.trim();
   const base = o.fromRef ? await git(o.clone, ['rev-parse', `${o.base ?? 'HEAD'}^{commit}`]).then(r => r.out.trim(), () => head) : head;
   let lastCommit = o.fromRef ? head : undefined, pushed = o.fromRef && o.fromRef === ref ? head : undefined;

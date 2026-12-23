@@ -1,4 +1,4 @@
-// Murmur hub: REST, /ws/node, /ws/ui, static web UI.
+// Overprint hub: REST, /ws/node, /ws/ui, static web UI.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
@@ -52,11 +52,11 @@ export async function createHub(o: { dataDir: string; port: number; host?: strin
   const co = coord({ db, get, all, run, emit, send, online, now: Date.now }), ln = co.lanes;
 
   let setupCode: string | null = get('SELECT 1 FROM user LIMIT 1') ? null : o.setupCode ?? randomBytes(6).toString('hex');
-  if (setupCode) console.log(`murmur-hub: one-time setup code: ${setupCode}`);
+  if (setupCode) console.log(`overprint-hub: one-time setup code: ${setupCode}`);
 
   // ---- auth ----
   const cookieUser = (req: IncomingMessage) => {
-    const tok = /(?:^|;\s*)murmur_sid=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
+    const tok = /(?:^|;\s*)overprint_sid=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
     return tok ? get('SELECT u.id, u.name FROM web_session w JOIN user u ON u.id=w.user_id WHERE w.token_hash=? AND w.expires_at>?', sha256(tok), Date.now()) : undefined;
   };
   const bearerDevice = (req: IncomingMessage) => {
@@ -67,7 +67,7 @@ export async function createHub(o: { dataDir: string; port: number; host?: strin
     const tok = newToken();
     run('INSERT INTO web_session (token_hash, user_id, expires_at) VALUES (?,?,?)', sha256(tok), userId, Date.now() + SESSION_MS);
     const secure = (o.publicUrl ?? '').startsWith('https:') ? '; Secure' : '';
-    c.res.setHeader('set-cookie', `murmur_sid=${tok}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MS / 1000}${secure}`);
+    c.res.setHeader('set-cookie', `overprint_sid=${tok}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MS / 1000}${secure}`);
     c.user = get('SELECT id, name FROM user WHERE id=?', userId);
   }
   function createUser(name: unknown, password: unknown) {
@@ -121,9 +121,9 @@ export async function createHub(o: { dataDir: string; port: number; host?: strin
     return { user: c.user };
   });
   r('POST', '/api/logout', ANY, c => {
-    const tok = /(?:^|;\s*)murmur_sid=([^;]+)/.exec(c.req.headers.cookie ?? '')?.[1];
+    const tok = /(?:^|;\s*)overprint_sid=([^;]+)/.exec(c.req.headers.cookie ?? '')?.[1];
     if (tok) run('DELETE FROM web_session WHERE token_hash=?', sha256(tok));
-    c.res.setHeader('set-cookie', 'murmur_sid=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
+    c.res.setHeader('set-cookie', 'overprint_sid=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
     return { ok: true };
   });
   r('GET', '/api/me', USER, c => ({ user: me(c), workspaces: workspacesOf(me(c).id) }));
@@ -236,7 +236,7 @@ export async function createHub(o: { dataDir: string; port: number; host?: strin
       .map(d => ({ id: d.id, name: d.name, online: online.has(d.id), linked: !!d.clone_path, clonePath: d.clone_path })));
   r('POST', '/api/workspaces/:id/link', U('editor', 'ws'), (c, p, { row: w }) => {
     const mine = all('SELECT id FROM device WHERE user_id=? AND revoked_at IS NULL', me(c).id).map(d => d.id as string).filter(i => online.has(i));
-    const dev = (c.body.deviceId == null ? mine[0] : mine.find(i => i === c.body.deviceId)) ?? fail(409, 'none of your computers is online: start Murmur on it first');
+    const dev = (c.body.deviceId == null ? mine[0] : mine.find(i => i === c.body.deviceId)) ?? fail(409, 'none of your computers is online: start Overprint on it first');
     send(dev, 'workspace.link', { workspaceId: w.id, name: w.name, remote: w.git_remote, clonePath: optStr(c.body.clonePath, 4096, 'clonePath') });
     return { ok: true, deviceId: dev };
   });
@@ -333,7 +333,7 @@ export async function createHub(o: { dataDir: string; port: number; host?: strin
         c.user = cookieUser(req);
         // Custom header + JSON content type force a CORS preflight: CSRF-safe. Device-flow start/poll come from the CLI.
         if (req.method !== 'GET' && !pathOk(url.pathname, x => x.csrf === false)) {
-          if (req.headers['x-murmur-csrf'] !== '1') fail(403, 'missing x-murmur-csrf header');
+          if (req.headers['x-overprint-csrf'] !== '1') fail(403, 'missing x-overprint-csrf header');
           if (raw && !String(req.headers['content-type']).startsWith('application/json')) fail(415, 'content-type must be application/json');
         }
       }
@@ -348,7 +348,7 @@ export async function createHub(o: { dataDir: string; port: number; host?: strin
       }
       fail(404, 'not found');
     } catch (e: any) {
-      if (!e.status) console.error('murmur-hub:', e);
+      if (!e.status) console.error('overprint-hub:', e);
       if (!res.headersSent) json(res, e.status ?? 500, { error: e.status ? e.message : 'internal error', ...(e.current !== undefined ? { current: e.current } : {}) });
     }
   });
@@ -402,7 +402,7 @@ export async function createHub(o: { dataDir: string; port: number; host?: strin
       if (f.t === 'hello') { if (f.d?.boot !== ns.boot) { ns.boot = f.d?.boot; ns.seq = 0; } } // new boot id: node restarted, seq starts over
       else if (seq !== null && seq <= ns.seq) return void ws.send(JSON.stringify({ t: 'ack', d: { seq: ns.seq } }));
       try { onFrame(dev, f); } catch (e: any) {
-        if (!e.status) console.error('murmur-hub frame', f.t, e);
+        if (!e.status) console.error('overprint-hub frame', f.t, e);
         ws.send(JSON.stringify({ t: 'error', ref: f.id ?? f.t, d: { text: sanitize(e.message, 300) } }));
       }
       if (f.t !== 'hello' && seq !== null) { ns.seq = seq; ws.send(JSON.stringify({ t: 'ack', d: { seq } })); }
@@ -440,7 +440,7 @@ export async function createHub(o: { dataDir: string; port: number; host?: strin
         return emit(w, 'computer.linked', { userId: dev.user_id, deviceId: dev.id, deviceName: dev.name, ok: !!d.ok, error: d.ok ? null : sanitize(d.error, 300) });
       }
       case 'pong': return;
-      case 'error': return console.warn('murmur-hub: node', dev.id, 'error:', sanitize(d.text, 300));
+      case 'error': return console.warn('overprint-hub: node', dev.id, 'error:', sanitize(d.text, 300));
     }
   }
 

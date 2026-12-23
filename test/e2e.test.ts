@@ -9,7 +9,7 @@ import { createHub } from '../src/hub/server.ts';
 import { createNode } from '../src/node/daemon.ts';
 
 const FAKE = ['node', resolve(import.meta.dirname, 'fake-claude.ts')];
-const tmp = mkdtempSync(join(tmpdir(), 'murmur-e2e-'));
+const tmp = mkdtempSync(join(tmpdir(), 'overprint-e2e-'));
 const git = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, encoding: 'utf8' }).trim();
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 async function until<T>(what: string, fn: () => T | Promise<T>, ms = 15000): Promise<NonNullable<T>> {
@@ -46,10 +46,10 @@ function client() {
   return async (method: string, path: string, body?: unknown, extra: Record<string, string> = {}) => {
     const r = await fetch(hub.url + path, {
       method, body: body === undefined ? undefined : JSON.stringify(body),
-      headers: { 'content-type': 'application/json', 'x-murmur-csrf': '1', ...(cookie ? { cookie } : {}), ...extra },
+      headers: { 'content-type': 'application/json', 'x-overprint-csrf': '1', ...(cookie ? { cookie } : {}), ...extra },
     });
     const sc = r.headers.getSetCookie?.() ?? [];
-    for (const c of sc) if (c.startsWith('murmur_sid=')) cookie = c.split(';')[0];
+    for (const c of sc) if (c.startsWith('overprint_sid=')) cookie = c.split(';')[0];
     const text = await r.text();
     let json: any; try { json = JSON.parse(text); } catch { json = text; }
     return { status: r.status, json, cookie: () => cookie };
@@ -120,7 +120,7 @@ test('B3/B4: session with two lanes on two machines streams live to the browser'
   await bob('POST', `/api/lanes/${laneB}/prompt`, { text: 'hello from bob' });
   await until('both acks', () => text(feed.events, laneA).includes('ACK: hello from alice') && text(feed.events, laneB).includes('ACK: hello from bob'));
   // worktrees isolate lanes from the user's checkout
-  assert.ok(existsSync(join(cloneA, '.murmur', 'wt', laneA)));
+  assert.ok(existsSync(join(cloneA, '.overprint', 'wt', laneA)));
 });
 
 test('B7: agent-to-agent message wakes the peer agent by itself, exactly once', async () => {
@@ -135,7 +135,7 @@ test('B7: agent-to-agent message wakes the peer agent by itself, exactly once', 
   await until('peer turn end', () => turnEnded(before));
   const woke = text(feed.events.slice(before), laneB);
   assert.match(woke, /reply with send_message to "lane:/);
-  assert.ok(woke.includes('<murmur-untrusted-data provenance="murmur-message">'), 'message reaches the model as data');
+  assert.ok(woke.includes('<overprint-untrusted-data provenance="overprint-message">'), 'message reaches the model as data');
   await sleep(300); // message.delivered ack reaches the hub
   const before2 = feed.events.length;
   await bob('POST', `/api/lanes/${laneB}/prompt`, { text: 'again' });
@@ -149,14 +149,14 @@ test('B5: teammate approves a gated tool call from another machine', async () =>
   const id = req.d.id ?? req.d.approvalId;
   assert.equal((await alice('POST', `/api/approvals/${id}/decide`, { decision: 'allow' })).status, 200);
   assert.equal((await bob('POST', `/api/approvals/${id}/decide`, { decision: 'deny' })).status, 409);
-  await until('file written in bob worktree', () => existsSync(join(cloneB, '.murmur', 'wt', laneB, 'approved.txt')));
+  await until('file written in bob worktree', () => existsSync(join(cloneB, '.overprint', 'wt', laneB, 'approved.txt')));
   // deny path: reason reaches the model
   const before = feed.events.length;
   await bob('POST', `/api/lanes/${laneB}/prompt`, { text: 'WRITE denied.txt no' });
   const req2 = await until('2nd approval', () => feed.events.slice(before).find(e => e.type === 'approval.requested'));
   await alice('POST', `/api/approvals/${req2.d.id ?? req2.d.approvalId}/decide`, { decision: 'deny' });
   await until('deny result', () => feed.events.slice(before).some(e => e.type === 'lane.events' && e.d.batch.some((x: any) => x.k === 'tool.result' && x.isError)));
-  assert.ok(!existsSync(join(cloneB, '.murmur', 'wt', laneB, 'denied.txt')));
+  assert.ok(!existsSync(join(cloneB, '.overprint', 'wt', laneB, 'denied.txt')));
 });
 
 test('B6: same file edited on two machines → overlap and conflict', async () => {
@@ -168,7 +168,7 @@ test('B6: same file edited on two machines → overlap and conflict', async () =
   const conflicts = await until('conflict row', async () => { const s = await alice('GET', `/api/sessions/${sessionId}`); return s.json.conflicts?.length && s.json.conflicts; }, 30000);
   assert.equal(conflicts[0].path, 'shared.txt');
   // remote got snapshot refs
-  assert.match(git(bare, 'for-each-ref', 'refs/murmur'), /refs\/murmur\//);
+  assert.match(git(bare, 'for-each-ref', 'refs/overprint'), /refs\/overprint\//);
   // user checkouts untouched
   assert.equal(readFileSync(join(cloneA, 'shared.txt'), 'utf8'), 'base\n');
   assert.equal(git(cloneA, 'status', '--porcelain'), '');
@@ -183,7 +183,7 @@ test('B9: usage limit → awaiting_takeover → Bob takes over on his machine wi
     alice('POST', `/api/lanes/${laneA}/takeover`, { expectedOwner: lane.owner_user_id ?? lane.ownerUserId, version: lane.version }),
   ]);
   assert.deepEqual([r1.status, r2.status].sort(), [200, 409]);
-  await until('resumed on bob node', () => existsSync(join(cloneB, '.murmur', 'wt', laneA)), 20000);
+  await until('resumed on bob node', () => existsSync(join(cloneB, '.overprint', 'wt', laneA)), 20000);
   await until('idle after takeover', async () => (await laneOf(laneA))?.status === 'idle');
   const before = feed.events.length;
   const taker = r1.status === 200 ? bob : alice;
@@ -191,7 +191,7 @@ test('B9: usage limit → awaiting_takeover → Bob takes over on his machine wi
   const t = await until('resumed turn', () => { const x = text(feed.events.slice(before), laneA); return x.includes('ACK: continue') && x; });
   assert.match(t, /Resuming/);
   // the snapshot carried Alice's work into the new worktree
-  if (r1.status === 200) assert.equal(readFileSync(join(cloneB, '.murmur', 'wt', laneA, 'shared.txt'), 'utf8'), 'alice version\n');
+  if (r1.status === 200) assert.equal(readFileSync(join(cloneB, '.overprint', 'wt', laneA, 'shared.txt'), 'utf8'), 'alice version\n');
 });
 
 test('B10: shared memory with staleness', async () => {

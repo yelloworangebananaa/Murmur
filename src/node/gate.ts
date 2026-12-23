@@ -17,7 +17,7 @@ const SEPS = new Set([';', '|', '&', '&&', '||', '|&', ';;', '(', ')']);
 const MAX_DEPTH = 3;
 
 export function classify(tool: string, input: any): Capability[] {
-  if (READ_ONLY_TOOLS.has(tool) || tool.startsWith('mcp__murmur__')) return [];
+  if (READ_ONLY_TOOLS.has(tool) || tool.startsWith('mcp__overprint__')) return [];
   if (tool.startsWith('mcp__')) return ['external'];
   if (tool !== 'Bash') return ['files'];
   const caps = new Set<Capability>();

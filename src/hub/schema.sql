@@ -1,4 +1,4 @@
--- Murmur hub schema (architecture.md §3). Applied idempotently at startup.
+-- Overprint hub schema (architecture.md §3). Applied idempotently at startup.
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
 

@@ -1,4 +1,4 @@
-// Murmur desktop: runs this computer's peer inside Electron's main process and shows its page in a locked-down window.
+// Overprint desktop: runs this computer's peer inside Electron's main process and shows its page in a locked-down window.
 import { app, BrowserWindow, Menu, dialog, safeStorage, screen, session, shell } from 'electron';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -6,13 +6,13 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createPeer, ROOM_UI_PORT } from '../src/room/peer.ts';
 import { fixPath } from '../src/room/clis.ts';
-import { MIN, freePort, inviteFrom, inviteFromArgs, isWeb, mayFetch, sameOrigin, windowBox } from './lib.ts';
+import { MIN, adopt, freePort, inviteFrom, inviteFromArgs, isWeb, mayFetch, sameOrigin, windowBox } from './lib.ts';
 
 const MAC = process.platform === 'darwin';
 const e = process.env;
-if (e.MURMUR_HOME) app.setPath('userData', join(e.MURMUR_HOME, 'electron')); // a separate home is a separate app, also for the one-instance lock
-// Not ~/.murmur: `npm start` uses that, and two running Murmurs must not write the same room.json.
-const home = e.MURMUR_HOME ?? join(app.getPath('userData'), 'room');
+if (e.OVERPRINT_HOME) app.setPath('userData', join(e.OVERPRINT_HOME, 'electron')); // a separate home is a separate app, also for the one-instance lock
+// Not ~/.overprint: `npm start` uses that, and two running Overprints must not write the same room.json.
+const home = e.OVERPRINT_HOME ?? join(app.getPath('userData'), 'room');
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url)); // see build.mjs for the layout
 
 let peer: Awaited<ReturnType<typeof createPeer>> | null = null;
@@ -31,7 +31,7 @@ function show() {
     try { saved = JSON.parse(readFileSync(boxFile(), 'utf8')); } catch {}
     const w = win = new BrowserWindow({
       ...windowBox(saved, screen.getAllDisplays().map(d => d.workArea)), minWidth: MIN.width, minHeight: MIN.height,
-      title: 'Murmur', show: false, autoHideMenuBar: true, ...(MAC ? {} : { icon: here('./icon.png') }),
+      title: 'Overprint', show: false, autoHideMenuBar: true, ...(MAC ? {} : { icon: here('./icon.png') }),
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, devTools: !app.isPackaged },
     });
     if (saved?.maximized) w.maximize();
@@ -92,7 +92,7 @@ function menu() {
     { label: 'View', submenu: [{ role: 'reload' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' as const }]), { type: 'separator' },
       { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
     { role: 'windowMenu' },
-    { role: 'help', submenu: [{ label: 'Murmur on GitHub', click: () => void shell.openExternal('https://github.com/yelloworangebananaa/Murmur') }] },
+    { role: 'help', submenu: [{ label: 'Overprint on GitHub', click: () => void shell.openExternal('https://github.com/yelloworangebananaa/Overprint') }] },
   ]));
 }
 
@@ -104,27 +104,29 @@ function vault() {
   return real ? { kind: 'os' as const, seal: (s: string) => safeStorage.encryptString(s).toString('base64'), open: (s: string) => safeStorage.decryptString(Buffer.from(s, 'base64')) } : undefined;
 }
 async function pickFolder() {
-  const o = { title: 'Choose a folder for Murmur', properties: ['openDirectory', 'createDirectory'] as const satisfies string[] };
+  const o = { title: 'Choose a folder for Overprint', properties: ['openDirectory', 'createDirectory'] as const satisfies string[] };
   const r = await (win ? dialog.showOpenDialog(win, { ...o, properties: [...o.properties] }) : dialog.showOpenDialog({ ...o, properties: [...o.properties] }));
   return r.canceled ? '' : r.filePaths[0] ?? '';
 }
 async function start() {
   for (;;) {
     try {
+      // Overprint was called Murmur until 1.0. Take its room, agents and settings along once, and leave the old folder as it is.
+      if (!e.OVERPRINT_HOME) adopt(join(app.getPath('appData'), 'Murmur', 'room'), home);
       await fixPath(); // an app opened from Finder or the Dock does not get the shell's PATH, so it would not find claude or codex
-      peer = await createPeer({ home, port: await freePort(ROOM_UI_PORT, '127.0.0.1'), hubHost: e.MURMUR_HOST,
+      peer = await createPeer({ home, port: await freePort(ROOM_UI_PORT, '127.0.0.1'), hubHost: e.OVERPRINT_HOST,
         vault: vault(), pickFolder, assets: { web: here('./web/'), hl: here('./hl.js') } });
       return show();
     } catch (err: any) {
-      const { response } = await dialog.showMessageBox({ type: 'error', title: 'Murmur', message: 'Murmur could not start', buttons: ['Try again', 'Quit'], cancelId: 1,
-        detail: `${err instanceof SyntaxError ? 'A saved settings file is damaged. Move room.json out of the folder below, then try again.\n\n' : ''}${err?.message ?? err}\n\nMurmur keeps its data in:\n${home}` });
+      const { response } = await dialog.showMessageBox({ type: 'error', title: 'Overprint', message: 'Overprint could not start', buttons: ['Try again', 'Quit'], cancelId: 1,
+        detail: `${err instanceof SyntaxError ? 'A saved settings file is damaged. Move room.json out of the folder below, then try again.\n\n' : ''}${err?.message ?? err}\n\nOverprint keeps its data in:\n${home}` });
       if (response === 1) return app.quit();
     }
   }
 }
 
 // ---------------- app ----------------
-if (!app.requestSingleInstanceLock()) app.exit(0); // the first Murmur gets our argv as 'second-instance'
+if (!app.requestSingleInstanceLock()) app.exit(0); // the first Overprint gets our argv as 'second-instance'
 else {
   try { process.chdir(homedir()); } catch {} // Finder starts apps in "/"
   app.on('second-instance', (_ev, argv) => openInvite(inviteFromArgs(argv)));
@@ -150,8 +152,8 @@ else {
   });
 
   if (process.platform === 'win32') {
-    app.setAppUserModelId('io.github.yelloworangebananaa.murmur');
-    if (app.isPackaged) app.setAsDefaultProtocolClient('murmur'); // macOS and Linux get this from the package itself
+    app.setAppUserModelId('io.github.yelloworangebananaa.overprint');
+    if (app.isPackaged) app.setAsDefaultProtocolClient('overprint'); // macOS and Linux get this from the package itself
   }
   void app.whenReady().then(() => { menu(); lockSession(); return start(); });
 }

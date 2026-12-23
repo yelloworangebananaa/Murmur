@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { codexStep, runTurn } from '../src/room/agent.ts';
 
-const tmp = () => mkdtempSync(join(tmpdir(), 'murmur-claude-'));
+const tmp = () => mkdtempSync(join(tmpdir(), 'overprint-claude-'));
 
 test('room turn: stop() kills a child that ignores SIGTERM', async () => {
   const dir = tmp(), script = join(dir, 'stubborn.mjs');
@@ -36,7 +36,7 @@ test('codex --json: text, tool steps once each, and the session id', async () =>
   assert.deepEqual(r.sids, [SID]);
   assert.deepEqual(r.feed, [
     ['agent', 'I’ll check the room status, save the number, and verify the file.'],
-    ['tool', 'mcp__murmur__room_status'],
+    ['tool', 'mcp__overprint__room_status'],
     ['tool', 'Bash printf 4271 > num.txt'],
     ['tool', 'Bash cat num.txt'],
     ['tool', 'Edit /work/a.txt'],

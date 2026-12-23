@@ -1,4 +1,4 @@
-// Board rules, numbered as in docs/superpowers/specs/2026-12-22-murmur-app-design.md. Pure: no sockets, no agents.
+// Board rules, numbered as in docs/superpowers/specs/2026-12-22-overprint-app-design.md. Pure: no sockets, no agents.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Board, boardOp, MAX_OPEN, type BoardOp, type Mate } from '../src/room/board.ts';

@@ -5,6 +5,7 @@ import { sep } from 'node:path';
 import { launch, type Mcp, type runTurn } from './agent.ts';
 import type { AgentInfo, WakeAs } from './wire.ts';
 import type { BoardOp, BoardView, Task } from './board.ts';
+import { liveSender } from './live.ts';
 import { lineOps, taskLine, type RoomView, type TeamCall } from './tools.ts';
 
 export type { RoomView } from './tools.ts';
@@ -21,7 +22,7 @@ type Result = { ok: boolean; error?: string };
 // CLIs that get the team tools themselves; every other one writes lines in its reply.
 const TOOLS = new Set(['claude', 'codex', 'api']);
 
-export function createCrew(o: { turn: Turn; room(): RoomView; send(m: unknown): void; op?(agentId: string, op: BoardOp): Promise<Result>; team?(a: AgentDef, hops: number): Team }) {
+export function createCrew(o: { turn: Turn; room(): RoomView; send(m: unknown): void; op?(agentId: string, op: BoardOp): Promise<Result>; team?(a: AgentDef, hops: number): Team; shares?(path: string): boolean | Promise<boolean> }) {
   const agents = new Map<string, Run>();
   const list = (): AgentInfo[] => [...agents.values()].map(a => ({ id: a.id, name: a.name, cli: a.cli, model: a.model, effort: a.effort, status: a.status, doing: a.doing, claims: a.claims,
     ...(a.seen === undefined ? {} : { seen: a.seen }) }));
@@ -39,7 +40,7 @@ export function createCrew(o: { turn: Turn; room(): RoomView; send(m: unknown): 
 1. Look at the project just long enough to see how the work divides.
 2. ${tools ? 'Call add_tasks once with all parts.' : 'Write one line per part: "TASK: <what to do, which files, how to tell it is finished>".'} ${others ? `There are ${others + 1} agents including you, so make parts that can run at the same time.` : 'You are the only agent, so keep it to a few tasks.'} If the job is one small change, add one task.
 3. ${tools ? 'Give every task a detail that makes sense without this chat, and the paths it changes. Tasks that run together must not share paths. Use after only for work that really needs an earlier part.' : 'Name different files in every part, so that two agents never edit the same file.'}
-4. Finish with one line to the room saying how you split it. Murmur hands the tasks to free agents, and one to you.`);
+4. Finish with one line to the room saying how you split it. Overprint hands the tasks to free agents, and one to you.`);
     if (mine) out.push(`YOUR TASK (you are its only owner):
 ${full(mine)}${mine.rounds || mine.note ? `\nLast note: ${mine.note}` : ''}
 1. Do this task and nothing else.${mine.paths.length ? ' Change only files in its paths; if another file has to change, tell its owner or the room.' : ''}
@@ -61,14 +62,14 @@ ${tasks.filter(t => t.status === 'done').slice(-20).map(t => `${taskLine(t)}${t.
     const chat = v.feed.filter(e => e.kind === 'chat' || e.kind === 'agent').slice(-15).map(e => `[${e.from}] ${e.text.slice(0, 600)}`);
     const open = (v.board?.tasks ?? []).filter(t => t.status !== 'done'), r = role(a, batch, v, others.length);
     return [
-      `You are "${a.name}", an AI coding agent in the Murmur room "${v.name}". Several people and agents edit this same project folder live: every file you save appears on everyone's computer within a second, and their edits appear in yours.`,
+      `You are "${a.name}", an AI coding agent in the Overprint room "${v.name}". Several people and agents edit this same project folder live: every file you save appears on everyone's computer within a second, and their edits appear in yours.`,
       `People here: ${v.peers.map(p => p.name).join(', ') || v.me}.`,
       others.length ? `Other agents:\n${others.map(x => `- @${x.name} (${x.cli}, run by ${x.owner}): ${x.status}${x.doing ? ` - ${x.doing}` : ''}`).join('\n')}` : 'No other agents yet.',
       claims.length ? `Files other agents claimed (ask before editing them): ${claims.join(', ')}` : '',
       open.length ? `Task board (one owner per task; never work on a task someone else owns):\n${open.map(taskLine).join('\n')}` : 'The task board is empty.',
       r.text,
-      r.working ? '' : `Answer the new messages below. For a question or one small change, just do it. When a task is bigger than that and other agents are here, do not try to finish the whole thing yourself: ${tools ? 'split it with add_tasks' : 'write one "TASK: <part, with its files>" line per part'}, and Murmur gives every free agent a part, you included. To work on something already on the board, ${tools ? 'call take_task first' : 'write "TAKE: #<number>" first'}.`,
-      [tools ? 'Your murmur tools: room_status, add_tasks, take_task, assign_task, finish_task, review_task, send_message.' : 'How to use the board (plain text lines in your reply):\n- "TASK: <title>" adds a task\n- "TAKE: #3" makes a free task yours\n- "FINISH: #3 <note>" when it is done\n- "APPROVE: #3 <note>" or "CHANGES: #3 <note>" for a review',
+      r.working ? '' : `Answer the new messages below. For a question or one small change, just do it. When a task is bigger than that and other agents are here, do not try to finish the whole thing yourself: ${tools ? 'split it with add_tasks' : 'write one "TASK: <part, with its files>" line per part'}, and Overprint gives every free agent a part, you included. To work on something already on the board, ${tools ? 'call take_task first' : 'write "TAKE: #<number>" first'}.`,
+      [tools ? 'Your overprint tools: room_status, add_tasks, take_task, assign_task, finish_task, review_task, send_message.' : 'How to use the board (plain text lines in your reply):\n- "TASK: <title>" adds a task\n- "TAKE: #3" makes a free task yours\n- "FINISH: #3 <note>" when it is done\n- "APPROVE: #3 <note>" or "CHANGES: #3 <note>" for a review',
         '- "PLAN: <one line>" in your reply shows everyone what you are doing.',
         '- "@Name: <message>" in your reply talks to another agent, who can answer. Keep it short.',
         '- Only @mention an agent when they need to DO something (a question, a change that breaks their files). Never @mention an agent just to say you are done, thanks, ok or agreed, and never answer such a message with an @mention: every mention wakes them, and they would wake you back, forever. Report done with no @mentions.',
@@ -102,16 +103,16 @@ ${tasks.filter(t => t.status === 'done').slice(-20).map(t => `${taskLine(t)}${t.
       const batch = a.queue.splice(0), hops = Math.max(...batch.map(b => b.hops)), v = o.room();
       a.status = 'working'; a.halt = false; a.doing = a.doing ?? 'thinking';
       own(a, v.board); publish();
-      const team = TOOLS.has(a.cli) ? o.team?.(a, hops) : undefined;
+      const team = TOOLS.has(a.cli) ? o.team?.(a, hops) : undefined, live = liveSender(o.send, a.id, v.cwd + sep, undefined, o.shares);
       try {
         const { status: _s, claims: _c, queue: _q, history, stop: _t, seen: _n, halt: _h, task: _k, given: _g, acts: _a, sid, doing: _d, ...agent } = a;
-        const turn = o.turn({ ...launch(a, { mcp: team?.mcp, resume: sid }), agent, history, team, prompt: prompt(a, batch, v), cwd: v.cwd, onSession: id => { a.sid = id; },
-          onOut: (kind, text) => { if (kind === 'agent') track(a, text); else if (kind === 'tool') text = text.replaceAll(v.cwd + sep, ''); // the room need not see where the folder is
+        const turn = o.turn({ ...launch(a, { mcp: team?.mcp, resume: sid }), agent, history, team, prompt: prompt(a, batch, v), cwd: v.cwd, onSession: id => { a.sid = id; }, onLive: live.on,
+          onOut: (kind, text) => { live.end(); if (kind === 'agent') track(a, text); else if (kind === 'tool') text = text.replaceAll(v.cwd + sep, ''); // the room need not see where the folder is
             o.send({ t: 'feed', agentId: a.id, kind, text, hops }); } });
         a.stop = turn.stop;
         await turn.done;
       } catch (e: any) { o.send({ t: 'feed', agentId: a.id, kind: 'error', text: e.message, hops }); }
-      team?.close();
+      live.end(); team?.close();
       await Promise.all(a.acts.splice(0)); // the next prompt is built from the board, so its last lines must have landed
       // "idle" only when nothing is queued: the hub takes it to mean the work is over.
       a.status = a.halt ? 'stopped' : a.queue.length ? 'working' : 'idle';

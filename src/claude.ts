@@ -4,7 +4,7 @@ import { spawn, execFile } from 'node:child_process';
 import { parse as shParse } from 'shell-quote';
 
 export const WIN = process.platform === 'win32';
-export const claudeBin = (): string[] => process.env.MURMUR_CLAUDE_BIN ? shParse(process.env.MURMUR_CLAUDE_BIN).filter((w): w is string => typeof w === 'string') : ['claude'];
+export const claudeBin = (): string[] => process.env.OVERPRINT_CLAUDE_BIN ? shParse(process.env.OVERPRINT_CLAUDE_BIN).filter((w): w is string => typeof w === 'string') : ['claude'];
 export const okModel = (m: unknown): m is string => typeof m === 'string' && !m.startsWith('-') && /^[A-Za-z0-9._:/\[\]-]{1,80}$/.test(m);
 export const okEffort = (e: unknown): e is string => typeof e === 'string' && /^[a-z]{2,12}$/.test(e);
 

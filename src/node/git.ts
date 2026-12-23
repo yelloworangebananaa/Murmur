@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { redact, denied } from '../shared.ts';
 
 const pexec = promisify(execFile);
-const IDENT = { GIT_AUTHOR_NAME: 'murmur', GIT_AUTHOR_EMAIL: 'murmur@localhost', GIT_COMMITTER_NAME: 'murmur', GIT_COMMITTER_EMAIL: 'murmur@localhost' };
+const IDENT = { GIT_AUTHOR_NAME: 'overprint', GIT_AUTHOR_EMAIL: 'overprint@localhost', GIT_COMMITTER_NAME: 'overprint', GIT_COMMITTER_EMAIL: 'overprint@localhost' };
 
 // Resolves {out, code}; throws only when exit code is not in `ok`.
 export async function git(cwd: string, args: string[], env?: Record<string, string>, ok = [0]): Promise<{ out: string; code: number }> {
@@ -24,9 +24,9 @@ const out = async (cwd: string, args: string[], env?: Record<string, string>) =>
 const tooBig = (abs: string) => { try { return statSync(abs).size > 1 << 20; } catch { return false; } };
 
 export async function addWorktree(clone: string, laneId: string, branch: string, startPoint: string): Promise<string> {
-  const path = join(clone, '.murmur', 'wt', laneId);
+  const path = join(clone, '.overprint', 'wt', laneId);
   const exclude = join(await out(clone, ['rev-parse', '--git-common-dir']).then(d => join(clone, d)), 'info', 'exclude');
-  if (!(existsSync(exclude) && readFileSync(exclude, 'utf8').split('\n').includes('.murmur/'))) appendFileSync(exclude, '\n.murmur/\n');
+  if (!(existsSync(exclude) && readFileSync(exclude, 'utf8').split('\n').includes('.overprint/'))) appendFileSync(exclude, '\n.overprint/\n');
   if (!existsSync(path)) await git(clone, ['worktree', 'add', '-q', '-B', branch, path, startPoint]);
   return path;
 }
@@ -59,7 +59,7 @@ export async function blobSha(wt: string, path: string): Promise<string | null> 
 
 // Commit the worktree's current state to `ref` through a throwaway index; the real index, HEAD and files are untouched.
 export async function snapshot(wt: string, ref: string, lastCommit?: string): Promise<{ commit: string | null; tree: string; changed: boolean }> {
-  const dir = mkdtempSync(join(tmpdir(), 'murmur-idx-'));
+  const dir = mkdtempSync(join(tmpdir(), 'overprint-idx-'));
   const env = { GIT_INDEX_FILE: join(dir, 'index'), ...IDENT };
   try {
     await git(wt, ['read-tree', 'HEAD'], env);
@@ -70,7 +70,7 @@ export async function snapshot(wt: string, ref: string, lastCommit?: string): Pr
     const tree = await out(wt, ['write-tree'], env);
     const parent = lastCommit ?? 'HEAD';
     if (tree === await out(wt, ['rev-parse', `${parent}^{tree}`])) return { commit: lastCommit ?? null, tree, changed: false };
-    const commit = await out(wt, ['commit-tree', tree, '-p', parent, '-m', `murmur snapshot ${new Date().toISOString()}`], env);
+    const commit = await out(wt, ['commit-tree', tree, '-p', parent, '-m', `overprint snapshot ${new Date().toISOString()}`], env);
     await git(wt, ['update-ref', ref, commit]);
     return { commit, tree, changed: true };
   } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -78,7 +78,7 @@ export async function snapshot(wt: string, ref: string, lastCommit?: string): Pr
 
 // Returns the ref actually pushed (custom ref, or the branch fallback), or null if both were refused.
 export async function pushRef(wt: string, remote: string, ref: string, expectedOld?: string): Promise<string | null> {
-  for (const dst of [ref, ref.replace(/^refs\/murmur\//, 'refs/heads/murmur-snap/')]) {
+  for (const dst of [ref, ref.replace(/^refs\/overprint\//, 'refs/heads/overprint-snap/')]) {
     try { await git(wt, ['push', '-q', `--force-with-lease=${dst}:${expectedOld ?? ''}`, remote, `${ref}:${dst}`]); return dst; } catch {}
   }
   return null;
@@ -104,7 +104,7 @@ export async function integrate(clone: string, laneRef: string, branch: string, 
     const r = await git(clone, ['merge-tree', '--write-tree', '--name-only', '--no-messages', onto, laneRef], undefined, [0, 1]);
     const [tree, ...paths] = r.out.split('\n').filter(Boolean);
     if (r.code) return { ok: false, error: 'conflicts', conflictPaths: [...new Set(paths)] };
-    const commit = await out(clone, ['commit-tree', tree, '-p', onto, '-p', laneRef, '-m', `murmur: integrate ${laneRef}`], IDENT);
+    const commit = await out(clone, ['commit-tree', tree, '-p', onto, '-p', laneRef, '-m', `overprint: integrate ${laneRef}`], IDENT);
     try { await git(clone, ['push', '-q', `--force-with-lease=refs/heads/${branch}:${tip ?? ''}`, remote, `${commit}:refs/heads/${branch}`]); return { ok: true, commit }; }
     catch (e: any) { error = e.message; }
   }
@@ -115,7 +115,7 @@ export async function integrate(clone: string, laneRef: string, branch: string, 
 export async function resolveConflict(clone: string, branch: string, path: string, fromRef: string, remote: string): Promise<string> {
   const tip = await remoteTip(clone, remote, branch);
   if (!tip) throw new Error(`no ${remote}/${branch}`);
-  const dir = mkdtempSync(join(tmpdir(), 'murmur-idx-'));
+  const dir = mkdtempSync(join(tmpdir(), 'overprint-idx-'));
   const env = { GIT_INDEX_FILE: join(dir, 'index'), ...IDENT };
   try {
     await git(clone, ['read-tree', tip], env);
@@ -123,7 +123,7 @@ export async function resolveConflict(clone: string, branch: string, path: strin
     if (entry) { const [mode, , sha] = entry.split(/\s+/); await git(clone, ['update-index', '--add', '--cacheinfo', `${mode},${sha},${path}`], env); }
     else await git(clone, ['update-index', '--force-remove', '--', path], env);
     const tree = await out(clone, ['write-tree'], env);
-    const commit = await out(clone, ['commit-tree', tree, '-p', tip, '-m', `murmur: resolve ${path} from ${fromRef}`], env);
+    const commit = await out(clone, ['commit-tree', tree, '-p', tip, '-m', `overprint: resolve ${path} from ${fromRef}`], env);
     await git(clone, ['push', '-q', `--force-with-lease=refs/heads/${branch}:${tip}`, remote, `${commit}:refs/heads/${branch}`]);
     return commit;
   } finally { rmSync(dir, { recursive: true, force: true }); }

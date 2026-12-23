@@ -10,7 +10,7 @@ import { WebSocket } from 'ws';
 import { merge3, createRoomHub, blockedPath } from '../src/room/hub.ts';
 import { session, newNonce, connect } from '../src/room/wire.ts';
 
-const tmp = () => mkdtempSync(join(tmpdir(), 'murmur-room-'));
+const tmp = () => mkdtempSync(join(tmpdir(), 'overprint-room-'));
 async function until(what: string, fn: () => unknown, ms = 8000) {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 50))) if (fn()) return;
   assert.fail(`timed out waiting for ${what}`);
@@ -88,7 +88,7 @@ test('local UI rejects foreign hosts and cross-site posts', async () => {
     assert.equal((await fetch(`${P.url}/api/leave`, { method: 'POST' })).status, 403);
     const foreign = await new Promise<number>(r => get({ host: '127.0.0.1', port, path: '/', headers: { host: `evil.example:${port}` } }, res => r(res.statusCode!)));
     assert.equal(foreign, 403);
-    assert.equal((await fetch(`${P.url}/api/leave`, { method: 'POST', headers: { 'x-murmur': '1' } })).status, 200);
+    assert.equal((await fetch(`${P.url}/api/leave`, { method: 'POST', headers: { 'x-overprint': '1' } })).status, 200);
     assert.match(await (await fetch(`${P.url}/`)).text(), /Start a room/);
   } finally { await P.close(); }
 });

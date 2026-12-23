@@ -347,18 +347,18 @@ function justUs(g, b) {
   FOUR.forEach(([q, sx, sy], i) => { const a = Math.atan2(sy, sx) + 0.8 * b, d = lerp(50, 1.4, reg); g.disc(q, p.px + Math.cos(a) * d, p.py + Math.sin(a) * d, PR) })
 }
 
-// ---- 10. The name. Two people print the same three letters, then slide apart: Mur, mur. ----
+// ---- 10. The name. Two people print over each other, then slide apart: Over, print. ----
 function name(g, b) {
-  const S = g.fit('Murmur', 1640), wM = g.width('Mur', S), wm = g.width('mur', S), full = wM + wm - 4, x0 = (W - full) / 2, bl = 660
+  const S = g.fit('Overprint', 1700), wM = g.width('Over', S), wm = g.width('print', S), full = wM + wm - 4, x0 = (W - full) / 2, bl = 640
   const ap = seg(b, 1, 1.45, E.snap), sh = knock(b, [0, 1, 2, 2.5, 3, 4], 18), sm = seg(b, 0, 0.14, E.out3)
   g.look.cell = 15
   g.cam(CX, CY, lerp(1.35, 1, sm) * lerp(1.12, 1, seg(b, 1, 1.5, E.out5)) * (1 + 0.006 * b), sh.a, CX + sh.x, CY + sh.y)
-  const mid = CX + wm / 2 // both words share this right edge while in register
+  const mid = CX // both words share this center while they overprint
   const reg = 1 - seg(b, 3.85, 4.05, E.in3)
   const discs = [['orange', 440, 610, 330, 2, -900, 0], ['teal', 985, 430, 300, 2.5, 0, -900], ['yellow', 1500, 600, 336, 3, 900, 0]]
   for (const [p, x, y, r, at, dx, dy] of discs) { const e = seg(b, at - 0.35, at, E.out5); if (b > at - 0.35) g.disc(p, x + (1 - e) * dx * 1.6, y + (1 - e) * dy * 1.6, r + 14 * hit(b, at, 6)) }
-  g.text('blue', 'Mur', lerp(mid - wM, x0, ap), bl, S)
-  g.text('pink', 'mur', lerp(mid - wm, x0 + full - wm, ap), bl, S)
+  g.text('blue', 'Over', lerp(mid - wM / 2, x0, ap), bl, S)
+  g.text('pink', 'print', lerp(mid - wm / 2, x0 + full - wm, ap), bl, S)
   if (b >= 1.5) { g.look.reg.yellow = { x: -22 * reg, y: 16 * reg }; g.look.reg.teal = { x: 18 * reg, y: 20 * reg }; g.look.reg.orange = { x: 20 * reg, y: -18 * reg }; g.look.reg.blue = { x: -8 * reg, y: -6 * reg } }
   // Roll on the shell ink from below.
   const up = seg(b, 5.1, 5.93, E.in2)
@@ -371,14 +371,20 @@ function endCard(g, b) {
   g.rect('green', 0, 0, W, H)
   const X = 128, in_ = (at) => seg(b, at, at + 0.45, E.out5)
   const say = (s, y, size, at, o, ink) => { const e = in_(at); if (b < at) return; g.in(() => { g.clip(rectPath(0, y - size * 0.86, W, size * 1.14)); g.move(0, (1 - e) * size * 1.1); g.text('-green', s, X, y, size, o); if (ink) g.text(ink, s, X, y, size, o) }) }
-  say('Murmur', 440, g.fit('Murmur', 1010), -0.3)
+  say('Overprint', 400, g.fit('Overprint', 1130), -0.3)
   say('Free and open source', 606, 92, 1, { weight: 600, track: -0.02 })
   say('Mac, Windows, Linux', 716, 92, 1.5, { weight: 600, track: -0.02 })
-  say('github.com/yelloworangebananaa/Murmur', 940, 58, 2, { weight: 700, track: -0.012 }, 'yellow')
-  // Two inks, one above the other, slide together and register into one.
-  const a = seg(b, 0, 0.9, E.out5), s = seg(b, 3.4, 4, E.io5), d = lerp(lerp(900, 232, a), 0, s), cx = 1582, r = 214 + 46 * seg(b, 4, 4.25, E.back) + 10 * hit(b, 4, 5)
-  g.ko((c) => { for (const k of [-1, 1]) { c.beginPath(); c.arc(cx, CY + k * d, r - 2, 0, 7); c.fill() } })
-  g.disc('yellow', cx, CY - d, r).disc('pink', cx, CY + d, r)
+  say('overprint.micromacrowa.com', 940, 82, 2, { weight: 700, track: -0.012 }, 'yellow')
+  // The logo: a sheet of paper lands, then the person and the agent slide in from opposite corners and register.
+  const a = seg(b, 0, 0.9, E.out5), s = seg(b, 3.4, 4, E.io5), d = lerp(lerp(900, 150, a), 0, s), u = 4.9 * (0.94 + 0.06 * seg(b, 4, 4.25, E.back)) + 0.1 * hit(b, 4, 5)
+  const at = (v) => (v - 50) * u, cx = 1580, box = (c, x, y, w, r) => { c.beginPath(); c.roundRect(x, y, w, w, r); c.fill() }
+  g.in(() => {
+    g.move(cx, CY + 1100 * (1 - a))
+    g.ko((c) => box(c, at(0), at(0), 100 * u, 22.4 * u))
+    const sheet = new Path2D(); sheet.roundRect(at(0), at(0), 100 * u, 100 * u, 22.4 * u); g.clip(sheet)
+    g.disc('blue', at(40.5) - d, at(40.5) - d, 26.5 * u)
+    g.put('pink', 1, (c) => box(c, at(39.5) + d, at(39.5) + d, 46.5 * u, 11.6 * u))
+  })
 }
 
 // Cut list: [first beat, scene, options]

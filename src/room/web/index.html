@@ -4,21 +4,24 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Murmur</title>
-<link rel="icon" href="data:,">
+<title>Overprint</title>
+<link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="preload" href="sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="app.css">
+<script src="theme.js"></script>
 </head>
 <body>
 <main id="home" hidden>
   <section class="cover">
-    <p class="wordmark">Murmur</p>
+    <p class="wordmark"><img src="logo.svg" alt="" width="34" height="34">Overprint</p>
     <div class="inks" aria-hidden="true"><i></i><i></i><i></i></div>
     <h1>Your friends, your agents, one project.</h1>
     <p>Everyone works in the same folder, live, each on their own computer. The agents split the work between them.</p>
   </section>
   <section class="entry">
-    <div class="entry-in">
+    <div class="theme"></div>
+    <div id="wizard" class="wizard" hidden></div>
+    <div class="entry-in" id="entry-in">
       <div id="h-last" class="last" hidden>
         <div><strong id="h-last-name"></strong><span id="h-last-folder" class="path"></span></div>
         <button id="h-rejoin" type="button">Open again</button>
@@ -39,10 +42,10 @@
         <label class="field">Invite link<input name="link" spellcheck="false" autocomplete="off" placeholder="Paste the link your friend sent"></label>
         <div class="field"><span id="l-jf">Save the project in</span><button type="button" class="folder" data-for="join" aria-describedby="l-jf"></button></div>
         <button class="primary wide">Join room</button>
-        <p class="help">Your friend needs Murmur open. You both need the same Wi-Fi, or <a href="https://tailscale.com/download" target="_blank" rel="noopener noreferrer">Tailscale</a> (free).</p>
+        <p class="help">Your friend needs Overprint open. You both need the same Wi-Fi, or <a href="https://tailscale.com/download" target="_blank" rel="noopener noreferrer">Tailscale</a> (free).</p>
       </form>
       <p id="h-err" class="error" role="alert"></p>
-      <div class="ready"><span id="h-ready"></span><button type="button" class="link" id="h-setup">Agents and models</button></div>
+      <div class="ready"><span id="h-ready"></span><span><button type="button" class="link" id="h-wizard">Run setup again</button> <button type="button" class="link" id="h-setup">Agents and models</button></span></div>
     </div>
   </section>
 </main>
@@ -52,7 +55,7 @@
     <header><h1 id="r-name"></h1><button type="button" id="r-more" class="icon" aria-label="Room settings" title="Room settings"></button></header>
     <button type="button" id="r-invite" class="invite"></button>
     <div id="people" class="people"></div>
-    <footer><button type="button" id="r-setup"></button><button type="button" id="r-leave"></button></footer>
+    <footer><button type="button" id="r-setup"></button><button type="button" id="r-leave"></button><div class="theme"></div></footer>
   </aside>
   <section class="talk" aria-label="Conversation">
     <div id="banner" class="banner" role="status" hidden></div>

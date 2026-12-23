@@ -1,4 +1,4 @@
-// Murmur background effects: vanilla WebGL ports of three Originkit components.
+// Overprint background effects: vanilla WebGL ports of three Originkit components.
 //   dotMatrix     noise-driven halftone dots, the page-wide backdrop
 //   particleDrift drifting linked particles that reach for the pointer, auth screens
 //   tornado       twisted strand vortex with flickering dots and comets, home hero

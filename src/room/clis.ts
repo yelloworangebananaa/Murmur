@@ -24,10 +24,11 @@ const CLIS: Record<string, Cli> = {
   aider: { label: 'Aider', url: 'https://aider.chat/docs/install.html', sh: 'curl -LsSf https://aider.chat/install.sh | sh', ps: 'irm https://aider.chat/install.ps1 | iex' },
 };
 const CHECK_MS = 8000, SHELL_MS = 8000, SETUP_MS = 15 * 60_000;
+export const DOWNLOAD_MS = 3 * 3600_000; // Ollama is a 2 GB download; the person can always skip it
 
 // ---- PATH ----
 const isFile = (p: string) => { try { return statSync(p).isFile(); } catch { return false; } };
-function which(name: string) {
+export function which(name: string) {
   const exts = WIN ? (process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';') : [''];
   return (process.env.PATH ?? '').split(delimiter).filter(isAbsolute).flatMap(d => exts.map(e => join(d, name + e))).find(isFile);
 }
@@ -42,8 +43,8 @@ export async function fixPath(): Promise<void> {
   let found: string[] = [];
   try {
     if (!WIN) {
-      const { out } = await run([process.env.SHELL || '/bin/sh', '-ilc', 'echo __MURMUR__; printenv PATH; echo __MURMUR__'], SHELL_MS);
-      found = out.split('__MURMUR__')[1]?.trim().split(delimiter) ?? [];
+      const { out } = await run([process.env.SHELL || '/bin/sh', '-ilc', 'echo __OVERPRINT__; printenv PATH; echo __OVERPRINT__'], SHELL_MS);
+      found = out.split('__OVERPRINT__')[1]?.trim().split(delimiter) ?? [];
     }
   } catch {}
   mergePath(found);
@@ -80,7 +81,8 @@ export const cliStatus = (): Promise<CliStatus[]> => Promise.all(Object.entries(
 }));
 
 // ---- setup ----
-export function runSetup(cli: string, what: 'install' | 'login', onLine: (line: string) => void): { done: Promise<{ ok: boolean; error?: string }>; stop(): void } {
+export type Setup = { done: Promise<{ ok: boolean; error?: string }>; stop(): void };
+export function runSetup(cli: string, what: 'install' | 'login', onLine: (line: string) => void): Setup {
   const c = Object.hasOwn(CLIS, cli) ? CLIS[cli] : undefined;
   const no = (error: string) => ({ done: Promise.resolve({ ok: false, error }), stop() {} });
   if (!c || (what !== 'install' && what !== 'login')) return no('unknown agent');
@@ -88,6 +90,16 @@ export function runSetup(cli: string, what: 'install' | 'login', onLine: (line: 
   if (!argv) return no(what === 'install' ? `${c.label} cannot be installed from here. Follow ${c.url}` : `${c.label} has no login that works from here. Follow ${c.url}`);
   if (what === 'login' && !which(cli)) return no(`${c.label} is not installed yet`);
 
+  // The exit code alone is not proof: check that the CLI is really there, or really logged in.
+  // Login keeps stdin open: some CLIs also wait there for a pasted code and give up at end of input.
+  return launch(`${c.label} ${what}`, argv, c.env ?? {}, what === 'install', onLine, async () => {
+    if (what === 'install') { mergePath([]); return which(cli) ? { ok: true } : { ok: false, error: `The installer finished, but ${c.label} was not found. Follow ${c.url}` }; }
+    return (await loggedIn(cli)) === false ? { ok: false, error: `${c.label} is still not logged in` } : { ok: true };
+  });
+}
+
+// Runs one installer or login, reports its output line by line, and asks `check` whether it worked.
+export function launch(label: string, argv: string[], env: Record<string, string>, closeInput: boolean, onLine: (line: string) => void, check: () => Promise<{ ok: boolean; error?: string }>, ms = SETUP_MS): Setup {
   let cancelled = false, late = false, last = '';
   const show = (l: string) => {
     // A progress bar redraws its line with \r: only the final state is worth showing.
@@ -96,25 +108,22 @@ export function runSetup(cli: string, what: 'install' | 'login', onLine: (line: 
   };
   const outs = lines(show), errs = lines(show);
   let failure: string | undefined, code: number | null = null;
-  const child = spawnChild(argv, { cwd: homedir(), env: { ...process.env, ...c.env, NO_COLOR: '1' } }, {
+  const child = spawnChild(argv, { cwd: homedir(), env: { ...process.env, ...env, NO_COLOR: '1' } }, {
     out: s => outs.push(s), err: s => errs.push(s),
     error: e => { failure = e.message; },
     close: x => { outs.end(); errs.end(); code = x; },
   });
-  // Login keeps stdin open: some CLIs also wait there for a pasted code and give up at end of input.
-  if (what === 'install') child.end();
+  if (closeInput) child.end();
   // Do not wait for the pipes after a stop: a helper the installer left running can hold them open.
   let quit = () => {};
   const ended = new Promise<void>(r => { quit = () => { child.kill(); r(); }; });
-  const t = setTimeout(() => { late = true; quit(); }, SETUP_MS);
+  const t = setTimeout(() => { late = true; quit(); }, ms);
   const done = Promise.race([child.exited, ended]).then(async () => {
     clearTimeout(t);
     if (cancelled) return { ok: false, error: 'cancelled' };
-    if (late) return { ok: false, error: `${c.label} ${what} took too long` };
-    if (failure || code !== 0) return { ok: false, error: failure ?? (last || `${c.label} ${what} failed`) };
-    // The exit code alone is not proof: check that the CLI is really there, or really logged in.
-    if (what === 'install') { mergePath([]); return which(cli) ? { ok: true } : { ok: false, error: `The installer finished, but ${c.label} was not found. Follow ${c.url}` }; }
-    return (await loggedIn(cli)) === false ? { ok: false, error: `${c.label} is still not logged in` } : { ok: true };
+    if (late) return { ok: false, error: `${label} took too long` };
+    if (failure || code !== 0) return { ok: false, error: failure ?? (last || `${label} failed`) };
+    return check();
   });
   return { done, stop: () => { cancelled = true; quit(); } };
 }

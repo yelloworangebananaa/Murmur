@@ -9,7 +9,7 @@ import WebSocket from 'ws';
 import { createHub } from '../src/hub/server.ts';
 import { sha256 } from '../src/shared.ts';
 
-const dir = mkdtempSync(join(tmpdir(), 'murmur-restart-'));
+const dir = mkdtempSync(join(tmpdir(), 'overprint-restart-'));
 const socks: WebSocket[] = [];
 after(() => socks.forEach(s => s.terminate()));
 
@@ -35,12 +35,12 @@ test('integrate queue survives a hub restart', async () => {
   run(`INSERT INTO member (workspace_id, user_id, role) VALUES ('w', 'alice', 'owner')`);
   run('INSERT INTO web_session (token_hash, user_id, expires_at) VALUES (?, ?, ?)', sha256('sid'), 'alice', Date.now() + 3_600_000);
   run(`INSERT INTO device (id, user_id, name, token_hash) VALUES ('devA', 'alice', 'a', ?)`, sha256('tok-a'));
-  run(`INSERT INTO session (id, workspace_id, title, branch, created_by, created_at) VALUES ('s', 'w', 't', 'murmur/s', 'alice', 0)`);
+  run(`INSERT INTO session (id, workspace_id, title, branch, created_by, created_at) VALUES ('s', 'w', 't', 'overprint/s', 'alice', 0)`);
   for (const [l, at] of [['l1', 1], ['l2', 2]]) run(`INSERT INTO lane (id, session_id, owner_user_id, device_id, mode, status, created_at) VALUES (?, 's', 'alice', 'devA', 'request', 'idle', ?)`, l, at);
 
   let n = await node(hub.url);
   await new Promise(r => setTimeout(r, 50));
-  const fin = await fetch(hub.url + '/api/sessions/s/finish', { method: 'POST', headers: { cookie: 'murmur_sid=sid', 'x-murmur-csrf': '1' } });
+  const fin = await fetch(hub.url + '/api/sessions/s/finish', { method: 'POST', headers: { cookie: 'overprint_sid=sid', 'x-overprint-csrf': '1' } });
   assert.equal(fin.status, 200);
   await n.wait('lane.integrate', 'l1');
   await hub.close();

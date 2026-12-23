@@ -8,7 +8,7 @@ import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprot
 import { newToken } from '../shared.ts';
 import { TEAM_TOOLS, type TeamCall } from './tools.ts';
 
-export const MCP_TOKEN_ENV = 'MURMUR_MCP_TOKEN';
+export const MCP_TOKEN_ENV = 'OVERPRINT_MCP_TOKEN';
 const MAX_BODY = 1 << 20;
 const digest = (s: string) => createHash('sha256').update(s).digest();
 
@@ -39,7 +39,7 @@ export function createMcp() {
       for await (const c of req.setEncoding('utf8')) if (raw.length <= MAX_BODY) raw += c; // read on past the limit, so the sender gets the answer
       if (raw.length > MAX_BODY) return fail(413, 'too big');
       try { body = JSON.parse(raw); } catch { return fail(400, 'not JSON'); }
-      const server = new Server({ name: 'murmur', version: '1.0.0' }, { capabilities: { tools: {} } });
+      const server = new Server({ name: 'overprint', version: '1.0.0' }, { capabilities: { tools: {} } });
       server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TEAM_TOOLS.map(t => ({ name: t.name, description: t.description, inputSchema: t.schema as { type: 'object' } })) }));
       server.setRequestHandler(CallToolRequestSchema, async r => {
         const { ok, text } = turns.has(turn as any) ? await turn.call(r.params.name, r.params.arguments) : { ok: false, text: 'your turn is over' };

@@ -28,5 +28,5 @@ writeFileSync(join(out, 'THIRD-PARTY.txt'), [...used].sort().map(d => {
   return `${name} ${version} (${license})\n\n${f ? readFileSync(join(root, d, f), 'utf8').trim() : ''}\n`;
 }).join('\n' + '-'.repeat(72) + '\n\n'));
 const { version, description, license } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-writeFileSync(join(out, 'package.json'), JSON.stringify({ name: 'murmur', productName: 'Murmur', version, description, license, type: 'module', main: 'room/main.js',
-  desktopName: 'murmur.desktop', homepage: 'https://github.com/yelloworangebananaa/Murmur', author: { name: 'Murmur', email: 'noreply@github.com' } }, null, 2));
+writeFileSync(join(out, 'package.json'), JSON.stringify({ name: 'overprint', productName: 'Overprint', version, description, license, type: 'module', main: 'room/main.js',
+  desktopName: 'overprint.desktop', homepage: 'https://github.com/yelloworangebananaa/Overprint', author: { name: 'Overprint', email: 'noreply@github.com' } }, null, 2));

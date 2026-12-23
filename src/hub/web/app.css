@@ -1,4 +1,4 @@
-/* Murmur: monochrome. Everything is black, greys and white; state is told apart by fill,
+/* Overprint: monochrome. Everything is black, greys and white; state is told apart by fill,
    outline, dashes and motion instead of hue. WebGL backdrops live in fx.js. */
 :root {
   color-scheme: dark;

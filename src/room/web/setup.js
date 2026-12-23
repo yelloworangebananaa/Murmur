@@ -1,5 +1,5 @@
 // Dialogs: add or change an agent, set up CLIs and API connections, room settings.
-import { $, el, icon, api, attempt, ask, busy, copy, dialog, toast, sentence, CLI } from './ui.js';
+import { $, el, icon, badge, api, attempt, ask, busy, copy, dialog, toast, sentence, CLI } from './ui.js';
 
 let S = null, clis = null;
 export const setupState = s => { S = s; };
@@ -120,13 +120,15 @@ export function agentSettings(a) {
     return [box, err, el('div', { className: 'd-row split-row' },
       el('button', { type: 'button', className: 'quiet', textContent: 'Remove agent', onclick: async () => { if (await ask(`Remove ${a.name}?`, 'It stops working and its tasks go back on the list. Files it changed stay as they are.', 'Remove agent', true)) { await attempt(api('removeAgent', { id: a.id })); d.close(); } } }),
       el('button', { type: 'button', textContent: lead ? 'Stop leading' : 'Make it the lead', onclick: async () => { if (await attempt(api('setLead', { id: lead ? null : a.id }))) d.close(); } }), save)];
-  });
+  }, '', badge(a.name, a.color, true));
 }
 
 // ---------------- agents and models ----------------
 // One install or login runs at a time. Its state lives here, so closing the dialog does not lose it.
-let running = null, step = '', last = '', page = '', onSetup = null;
+let running = null, step = '', last = '', page = '', onSetup = null, queue = null;
+export const setQueue = f => { queue = f; }; // the first-run screen takes the messages of its own steps
 export function setupMessage(m) {
+  if (queue?.(m)) return;
   if (m.line) { last = m.line; if (step === 'login') page = /https:\/\/[^\s"'<>]+/.exec(m.line)?.[0] ?? page; }
   if (m.done) { running = null; page = ''; last = m.ok ? '' : sentence(m.error || 'That did not finish'); }
   if (onSetup) onSetup(m); else if (m.done) { const c = clis?.find(x => x.cli === m.cli)?.label ?? 'The agent'; toast(m.ok ? `${c} is ready.` : last, !m.ok); last = ''; loadClis().then(() => document.dispatchEvent(new CustomEvent('clis'))); }
@@ -145,7 +147,7 @@ export function connections({ add: addNow = false, back = false } = {}) { // bac
       drawClis().then(() => { if (at && me.isConnected && readyClis().some(c => c.cli === m.cli)) { me.close(); addAgent({ cli: m.cli }); } });
     };
     const start = (c, what) => async () => {
-      if (what === 'install' && !await ask(`Install ${c.label}?`, `Murmur will download and run the official ${c.label} installer on this computer.`, 'Install')) return;
+      if (what === 'install' && !await ask(`Install ${c.label}?`, `Overprint will download and run the official ${c.label} installer on this computer.`, 'Install')) return;
       running = c.cli; step = what; page = ''; last = what === 'login' ? 'Finish logging in from your browser.' : 'Installing…';
       drawLine(); drawClis(clis);
       if (!await attempt(api('setupCli', { cli: c.cli, what }))) { running = null; last = ''; drawLine(); drawClis(clis); }

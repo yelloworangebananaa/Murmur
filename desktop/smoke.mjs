@@ -1,4 +1,4 @@
-// Starts a packaged Murmur with an empty home, checks its page through Chromium's own debugging port, takes a
+// Starts a packaged Overprint with an empty home, checks its page through Chromium's own debugging port, takes a
 // screenshot and quits it. Nothing in the app exists for this. Usage: node desktop/smoke.mjs <program> [screenshot.png]
 import { spawn, execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
@@ -7,13 +7,13 @@ import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const [program, shot] = process.argv.slice(2), WIN = process.platform === 'win32';
-const home = mkdtempSync(join(tmpdir(), 'murmur-smoke-')), portFile = join(home, 'electron', 'DevToolsActivePort');
+const home = mkdtempSync(join(tmpdir(), 'overprint-smoke-')), portFile = join(home, 'electron', 'DevToolsActivePort');
 const until = async (what, fn, ms = 60_000) => {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 100))) { const v = await fn(); if (v) return v; }
   throw new Error(`timed out waiting for ${what}`);
 };
 // On macOS and Linux: the bare environment an app gets from Finder or a desktop menu.
-const env = WIN ? { ...process.env, MURMUR_HOME: home } : { HOME: homedir(), PATH: '/usr/bin:/bin:/usr/sbin:/sbin', TMPDIR: tmpdir(), MURMUR_HOME: home,
+const env = WIN ? { ...process.env, OVERPRINT_HOME: home } : { HOME: homedir(), PATH: '/usr/bin:/bin:/usr/sbin:/sbin', TMPDIR: tmpdir(), OVERPRINT_HOME: home,
   ...Object.fromEntries(['USER', 'LOGNAME', 'SHELL', 'DISPLAY', 'XAUTHORITY', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS'].filter(k => process.env[k]).map(k => [k, process.env[k]])) };
 const app = spawn(resolve(program), ['--remote-debugging-port=0', '--use-mock-keychain'], { env, stdio: 'inherit' });
 let code; app.on('exit', (c, sig) => { code = sig ?? c; }); app.on('error', e => { code = e.message; });
@@ -35,7 +35,7 @@ try {
     return { title: document.title, files: files.length, bad, live, outside, node: typeof require + typeof process };
   })()`);
   console.log(seen);
-  assert.match(seen.title, /Murmur/);
+  assert.match(seen.title, /Overprint/);
   assert.ok(seen.files > 0);
   assert.deepEqual([seen.bad, seen.live, seen.outside, seen.node], [[], 'state', 'blocked', 'undefinedundefined']);
   if (shot) writeFileSync(shot, Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));

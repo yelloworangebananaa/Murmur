@@ -1,6 +1,6 @@
-; The app registers murmur:// links when it runs (main.ts); take that away with it.
+; The app registers overprint:// links when it runs (main.ts); take that away with it.
 !macro customUnInstall
   ${ifNot} ${isUpdated}
-    DeleteRegKey HKCU "Software\Classes\murmur"
+    DeleteRegKey HKCU "Software\Classes\overprint"
   ${endIf}
 !macroend

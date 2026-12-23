@@ -24,7 +24,7 @@ export const LANE_SQL = `SELECT l.*, s.workspace_id ws, s.title, s.branch, s.bas
 export const LANE_STATUS = ['starting', 'idle', 'running', 'blocked', 'awaiting_takeover', 'stale', 'stopped'] as const;
 const MODES = ['plan', 'request', 'allow', 'full'] as const;
 export const STALE_MS = 90_000;
-const NO_DEVICE = 'none of your computers has this workspace set up and running: use "Set up on your computer" and keep Murmur open';
+const NO_DEVICE = 'none of your computers has this workspace set up and running: use "Set up on your computer" and keep Overprint open';
 
 type User = { id: string; name: string };
 type Step = { text: string; status: string; paths: string[] };
@@ -88,7 +88,7 @@ export function laneCore(h: Hub, dep: { plan: (sessionId: string) => Step[]; hum
     const dev = await pickDevice(u.id, wsId, b.deviceId);
     const sid = newId();
     const L = tx(h.db, () => {
-      run('INSERT INTO session (id, workspace_id, title, base_commit, branch, created_by, created_at) VALUES (?,?,?,?,?,?,?)', sid, wsId, title, base, `murmur/${sid}`, u.id, h.now());
+      run('INSERT INTO session (id, workspace_id, title, base_commit, branch, created_by, created_at) VALUES (?,?,?,?,?,?,?)', sid, wsId, title, base, `overprint/${sid}`, u.id, h.now());
       emit(wsId, 'session.created', camel(session(sid)), sid);
       return newLane(session(sid), u.id, dev, mode);
     });
@@ -141,8 +141,8 @@ export function laneCore(h: Hub, dep: { plan: (sessionId: string) => Step[]; hum
       steps.length ? 'Plan:\n' + steps.map((s, n) => `${n + 1}. [${s.status}] ${s.text}`).join('\n') : 'No plan was published.',
       recent ? 'Recent activity:\n' + recent : ''].filter(Boolean).join('\n\n');
     const at = steps.length ? `Resuming at step ${i < 0 ? steps.length : i + 1} of ${steps.length}.` : 'Resuming without a published plan.';
-    return `Murmur handoff: you are taking over this lane. ${at} Check team_status, then continue the work below. Side-effecting actions in flight when the lane stopped (push, deploy) have OUTCOME UNKNOWN: verify, never blindly retry.\n`
-      + untrusted('murmur-handoff', body);
+    return `Overprint handoff: you are taking over this lane. ${at} Check team_status, then continue the work below. Side-effecting actions in flight when the lane stopped (push, deploy) have OUTCOME UNKNOWN: verify, never blindly retry.\n`
+      + untrusted('overprint-handoff', body);
   }
   function handOff(L: Lane, reason: unknown, recent: unknown) {
     const why = sanitize(reason ?? 'handoff', 300), brief = handoffBrief(L, why, typeof recent === 'string' ? sanitize(recent, 4000) : '');

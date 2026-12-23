@@ -185,7 +185,7 @@ export function coord(h: Hub) {
   }
   function onSnapshot(L: Lane, d: any) {
     const ref = str(d.ref, 300, 'ref'), commit = str(d.commit, 64, 'commit');
-    if (![`refs/murmur/${L.session_id}/${L.id}`, `refs/heads/murmur-snap/${L.session_id}/${L.id}`].includes(ref) || !/^[0-9a-f]{7,64}$/.test(commit)) fail(400, 'bad snapshot');
+    if (![`refs/overprint/${L.session_id}/${L.id}`, `refs/heads/overprint-snap/${L.session_id}/${L.id}`].includes(ref) || !/^[0-9a-f]{7,64}$/.test(commit)) fail(400, 'bad snapshot');
     run('UPDATE lane SET snapshot_ref=?, snapshot_commit=?, snapshot_at=? WHERE id=?', ref, commit, now(), L.id);
     emit(L.ws, 'lane.snapshot', { laneId: L.id, ref, commit, at: now() }, L.session_id, L.id);
     mergeChecks(L.id);
@@ -334,11 +334,11 @@ export function coord(h: Hub) {
     if (!b.gated) return { decision: 'none', reason: warn };
     if (!caps.some(c => c === 'push' || c === 'external')) {
       const rules = all('SELECT path_glob FROM rule WHERE session_id=? AND tool=?', L.session_id, tool);
-      if (rules.some(r => r.path_glob === '*' || (ps.length && ps.every(p => globHit(p, r.path_glob))))) return { decision: 'allow', reason: 'Murmur: allowed for this session' };
+      if (rules.some(r => r.path_glob === '*' || (ps.length && ps.every(p => globHit(p, r.path_glob))))) return { decision: 'allow', reason: 'Overprint: allowed for this session' };
     }
     const idem = `${L.id}:${toolUseId}`;
     const ex = get('SELECT * FROM approval WHERE idem_key=?', idem);
-    if (ex && ex.args_hash !== argsHash(tool, b.input ?? null)) return { decision: 'deny', reason: 'Murmur: arguments differ from the approved call' };
+    if (ex && ex.args_hash !== argsHash(tool, b.input ?? null)) return { decision: 'deny', reason: 'Overprint: arguments differ from the approved call' };
     if (ex) return ex.status === 'pending' ? { decision: 'pending', approvalId: ex.id } : { decision: ex.status === 'allowed' ? 'allow' : 'deny', approvalId: ex.id };
     return { decision: 'pending', approvalId: createApproval(L, tool, target, caps, argsHash(tool, b.input ?? null), sanitize(b.reason ?? '', 500), idem) };
   }
@@ -357,7 +357,7 @@ export function coord(h: Hub) {
       if (!r.changes) fail(409, 'already decided', { status: get('SELECT status FROM approval WHERE id=?', a.id).status });
       if (sc === 'session' && dec === 'allow') run('INSERT INTO rule (id, session_id, tool, path_glob, created_by, created_at) VALUES (?,?,?,?,?,?)', newId(), a.session_id, a.tool, '*', user.id, now());
     });
-    const reason = `Murmur: ${dec === 'allow' ? 'approved' : 'denied'} by ${user.name}`;
+    const reason = `Overprint: ${dec === 'allow' ? 'approved' : 'denied'} by ${user.name}`;
     send(a.device_id, 'approval.decided', { approvalId: a.id, laneId: a.lane_id, decision: dec, argsHash: a.args_hash, reason });
     const out = approvalView(get(`${APPROVAL_SQL} WHERE a.id=?`, a.id));
     emit(a.ws, 'approval.decided', out, a.session_id, a.lane_id);
@@ -366,7 +366,7 @@ export function coord(h: Hub) {
   function expireApprovals() {
     for (const a of all(`${APPROVAL_SQL} WHERE a.status='pending' AND a.expires_at<=?`, now())) {
       if (!run(`UPDATE approval SET status='expired', decided_at=? WHERE id=? AND status='pending'`, now(), a.id).changes) continue;
-      send(a.device_id, 'approval.decided', { approvalId: a.id, laneId: a.lane_id, decision: 'deny', argsHash: a.args_hash, reason: 'Murmur: approval expired' });
+      send(a.device_id, 'approval.decided', { approvalId: a.id, laneId: a.lane_id, decision: 'deny', argsHash: a.args_hash, reason: 'Overprint: approval expired' });
       emit(a.ws, 'approval.decided', approvalView({ ...a, status: 'expired' }), a.session_id, a.lane_id);
     }
   }
@@ -400,8 +400,8 @@ export function coord(h: Hub) {
       ['MEMORY', all('SELECT body FROM memory WHERE workspace_id=? AND retired_at IS NULL ORDER BY pinned DESC, created_at DESC LIMIT 3', L.ws).map(m => JSON.stringify(m.body))],
     ];
     const kept = sections.filter(([, lines]) => lines.length).map(([name, lines]) => [name, lines.slice(0, 8).map(x => sanitize(x, 160))] as const);
-    const head = `MURMUR TEAM CONTEXT (session ${JSON.stringify(sanitize(L.title, 60))}, you are lane ${L.id} / ${sanitize(L.owner_name, 40)})\n`;
-    const render = (n: number) => head + untrusted('murmur-hub', kept.slice(0, n).map(([name, lines]) => `${name}\n${lines.map(x => '- ' + x).join('\n')}`).join('\n') || 'nothing new');
+    const head = `OVERPRINT TEAM CONTEXT (session ${JSON.stringify(sanitize(L.title, 60))}, you are lane ${L.id} / ${sanitize(L.owner_name, 40)})\n`;
+    const render = (n: number) => head + untrusted('overprint-hub', kept.slice(0, n).map(([name, lines]) => `${name}\n${lines.map(x => '- ' + x).join('\n')}`).join('\n') || 'nothing new');
     let n = kept.length;
     while (n > 0 && render(n).length > 2000) n--;
     if (kept.slice(0, n).some(([name]) => name === 'MESSAGES'))

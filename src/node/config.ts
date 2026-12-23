@@ -1,9 +1,12 @@
-// ~/.murmur/config.json: hub URL, device token, workspace bindings. Shared by the CLI, the app and the node daemon,
-// which may run at once (murmur bind while murmur start runs), so every write re-reads the file first.
-import { readFileSync, writeFileSync, mkdirSync, chmodSync } from 'node:fs';
+// ~/.overprint/config.json: hub URL, device token, workspace bindings. Shared by the CLI, the app and the node daemon,
+// which may run at once (overprint bind while overprint start runs), so every write re-reads the file first.
+import { existsSync, readFileSync, writeFileSync, mkdirSync, chmodSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-export const murmurHome = () => process.env.MURMUR_HOME ?? join(process.env.HOME ?? '.', '.murmur');
+export const overprintHome = () => process.env.OVERPRINT_HOME ?? homeIn(process.env.HOME ?? homedir());
+// Overprint was called Murmur until 1.0. A computer that already has the old folder keeps using it.
+export const homeIn = (dir: string) => ['.overprint', '.murmur'].map(d => join(dir, d)).find(d => existsSync(d)) ?? join(dir, '.overprint');
 export const readConfig = (home: string): any => { try { return JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')); } catch { return {}; } };
 
 // ponytail: read-modify-write without a lock; two writers in the same millisecond can still race

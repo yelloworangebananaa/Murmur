@@ -6,6 +6,7 @@ import { homedir, tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { parse as shParse } from 'shell-quote';
 import { parseLine } from '../shared.ts';
+import { claudeLive, type OnLive } from './live.ts';
 import { WIN, okModel, okEffort, sessionOf, jsonLines, spawnChild, type Child } from '../claude.ts';
 export { okModel, okEffort };
 
@@ -15,7 +16,7 @@ export { okModel, okEffort };
 //   {prompt}     -> the prompt as one argument (on Windows: a short "read this file" pointer instead)
 // Permission switches are not in these strings: launch() adds them from the agent's access setting.
 export const PRESETS: Record<string, string> = {
-  claude: 'claude -p --output-format stream-json --verbose',
+  claude: 'claude -p --output-format stream-json --verbose --include-partial-messages',
   codex: 'codex exec --json --skip-git-repo-check -',
   gemini: 'gemini',
   opencode: 'opencode run {prompt}',
@@ -75,10 +76,10 @@ const ISOLATE: Record<string, string[]> = {
   codex: ['--ignore-user-config', '-c', 'features.apps=false', '-c', 'features.plugins=false', '-c', 'features.hooks=false'],
 };
 export type Mcp = { url: string; tokenEnv: string; token: string };
-// Murmur's team tools, pre-approved. The token travels in the environment; argv and the config file only name the variable.
+// Overprint's team tools, pre-approved. The token travels in the environment; argv and the config file only name the variable.
 const mcpLaunch = (cli: string, m: Mcp): { extra: string[]; mcpConfig?: string } => cli === 'claude'
-  ? { extra: ['--mcp-config={mcpfile}', '--allowedTools=mcp__murmur'], mcpConfig: JSON.stringify({ mcpServers: { murmur: { type: 'http', url: m.url, headers: { Authorization: `Bearer \${${m.tokenEnv}}` }, alwaysLoad: true } } }) }
-  : { extra: [`url=${m.url}`, `bearer_token_env_var=${m.tokenEnv}`, 'default_tools_approval_mode=approve'].flatMap(x => ['-c', `mcp_servers.murmur.${x}`]) };
+  ? { extra: ['--mcp-config={mcpfile}', '--allowedTools=mcp__overprint'], mcpConfig: JSON.stringify({ mcpServers: { overprint: { type: 'http', url: m.url, headers: { Authorization: `Bearer \${${m.tokenEnv}}` }, alwaysLoad: true } } }) }
+  : { extra: [`url=${m.url}`, `bearer_token_env_var=${m.tokenEnv}`, 'default_tools_approval_mode=approve'].flatMap(x => ['-c', `mcp_servers.overprint.${x}`]) };
 
 export type AgentLaunch = { cli: string; cmd: string; model?: string; effort?: string; fullAccess?: boolean };
 export type Launch = { template: string; extra: string[]; env?: Record<string, string>; mcpConfig?: string; resume?: string };
@@ -133,16 +134,16 @@ export function codexStep(j: any, seen: Set<string>): Step {
   return { out: lines.map((l: string) => ['tool', l]) };
 }
 
-export function runTurn(o: Omit<Launch, 'extra'> & { extra?: string[]; prompt: string; cwd: string; onOut: Out; onSession?: (id: string) => void }) {
+export function runTurn(o: Omit<Launch, 'extra'> & { extra?: string[]; prompt: string; cwd: string; onOut: Out; onLive?: OnLive; onSession?: (id: string) => void }) {
   const words = shParse(o.template).filter((w): w is string => typeof w === 'string');
   if (!words.length) throw new Error('empty agent command');
   const viaStdin = !words.includes('{prompt}') && !words.includes('{promptfile}');
-  // The prompt file lives in the project's .murmur/ so sandboxed CLIs (claude reads only inside cwd) can open it.
-  const rel = `.murmur/prompt-${randomBytes(4).toString('hex')}.md`, abs = join(o.cwd, rel);
+  // The prompt file lives in the project's .overprint/ so sandboxed CLIs (claude reads only inside cwd) can open it.
+  const rel = `.overprint/prompt-${randomBytes(4).toString('hex')}.md`, abs = join(o.cwd, rel);
   const needFile = words.includes('{promptfile}') || (WIN && words.includes('{prompt}'));
-  if (needFile) { mkdirSync(join(o.cwd, '.murmur'), { recursive: true }); writeFileSync(abs, o.prompt); }
+  if (needFile) { mkdirSync(join(o.cwd, '.overprint'), { recursive: true }); writeFileSync(abs, o.prompt); }
   // A file, not inline JSON: quotes do not survive every Windows .cmd shim.
-  const mcpDir = o.mcpConfig ? mkdtempSync(join(tmpdir(), 'murmur-mcp-')) : undefined, mcpFile = mcpDir && join(mcpDir, 'mcp.json');
+  const mcpDir = o.mcpConfig ? mkdtempSync(join(tmpdir(), 'overprint-mcp-')) : undefined, mcpFile = mcpDir && join(mcpDir, 'mcp.json');
   if (mcpFile) writeFileSync(mcpFile, o.mcpConfig!, { mode: 0o600 });
   const base = words.slice(1).map(w => w === '{promptfile}' ? abs
     : w === '{prompt}' ? (WIN ? `Read your instructions from the file ${rel} in the current folder, then follow them.` : o.prompt) : w);
@@ -162,7 +163,9 @@ export function runTurn(o: Omit<Launch, 'extra'> & { extra?: string[]; prompt: s
     let buf = '', errTail = '', note = '', flushT: NodeJS.Timeout | undefined, failed = false, started = false, gone = false;
     const held: string[] = [], seen = new Set<string>();
     const flush = () => { clearTimeout(flushT); flushT = undefined; const t = buf.replace(ANSI, '').trim(); buf = ''; if (t) say('agent', t); };
+    const live = claude && o.onLive ? claudeLive(o.onLive) : undefined;
     const json = jsonLines(j => {
+      live?.(j);
       const s = claude ? claudeStep(j) : codexStep(j, seen);
       if (s.sid) { started = true; o.onSession?.(s.sid); }
       if (s.note) note = s.note;

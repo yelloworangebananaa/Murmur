@@ -68,7 +68,7 @@ function paired(messages: any[]) {
 }
 const TEAM: ToolDef[] = [{ name: 'take_task', description: 'Take a task', schema: { type: 'object', properties: { task: { type: 'number' } } } }];
 function go(url: string, style: Style, o: any = {}) {
-  const out: [string, string][] = [], history: any[] = o.history ?? [], cwd = o.cwd ?? mkdtempSync(join(tmpdir(), 'murmur-api-'));
+  const out: [string, string][] = [], history: any[] = o.history ?? [], cwd = o.cwd ?? mkdtempSync(join(tmpdir(), 'overprint-api-'));
   const { limits, key = KEY, ...rest } = o;
   const callTeam: TeamCall = async (name, args) => ({ ok: true, text: `${name} ${JSON.stringify(args)}` });
   const t = runApiTurn({ provider: { style, baseUrl: url, key }, model: 'm', prompt: 'do it', cwd, teamTools: TEAM, callTeam, onOut: (k, s) => out.push([k, s]), limits: { backoffMs: 5, ...limits }, ...rest, history });
@@ -89,6 +89,13 @@ test('base URLs the way people paste them', () => {
 });
 
 for (const style of STYLES) {
+  test(`${style}: a reply is shown while it arrives, without any part of the key`, async () => {
+    const text = `Use ${KEY} for it. Done`, s = await serve([reply(style, text, [['write_file', { path: 'a.txt', content: 'one two three' }]]), reply(style, 'ok')]), seen: any[] = [];
+    await run(s.url, style, { onLive: (r: any) => { const d = r(); if (d) seen.push(d); } });
+    const said = seen.filter(d => !d.path).map(d => d.text), files = seen.filter(d => d.path);
+    assert.ok(said.includes('Use [key] for it. Done') && said.includes('ok') && files.length > 1);
+    assert.ok(said.every(t => !t.includes(KEY.slice(0, 3)))); assert.deepEqual(files.at(-1), { path: 'a.txt', text: 'one two three' });
+  });
   test(`${style}: request shape, text once per message, tool loop, history for the next turn`, async () => {
     const s = await serve([reply(style, 'Looking.', [['write_file', { path: 'src/a.txt', content: 'héllo' }], ['read_file', { path: 'src/a.txt' }], ['take_task', { task: 3 }]]), reply(style, 'All done.'), reply(style, 'Again.')]);
     const t = await run(s.url, style);
@@ -118,7 +125,7 @@ for (const style of STYLES) {
   test(`${style}: a reply cut off before any text says so; absolute paths are shown relative`, async () => {
     const cut = await serve([reply(style, '', [], style === 'openai' ? 'length' : 'max_tokens')]);
     assert.match((await run(cut.url, style)).of('error')[0], /cut off/);
-    const cwd = mkdtempSync(join(tmpdir(), 'murmur-api-'));
+    const cwd = mkdtempSync(join(tmpdir(), 'overprint-api-'));
     const s = await serve([reply(style, '', [['read_file', { path: join(cwd, 'src', 'a.ts') }], ['list_files', { path: cwd }]]), reply(style, 'ok')]);
     assert.deepEqual((await run(s.url, style, { cwd })).of('tool'), ['Read src/a.ts', 'List .']);
   });
@@ -210,7 +217,7 @@ for (const style of STYLES) {
   });
 
   test(`${style}: long history is trimmed without splitting a call from its result`, async () => {
-    const cwd = mkdtempSync(join(tmpdir(), 'murmur-api-'));
+    const cwd = mkdtempSync(join(tmpdir(), 'overprint-api-'));
     writeFileSync(join(cwd, 'big.txt'), 'z'.repeat(5000));
     const call = reply(style, 'reading', [['read_file', { path: 'big.txt' }], ['read_file', { path: 'big.txt' }]]);
     const s = await serve([call, call, call, call, call, reply(style, 'end')]), history: any[] = [];
@@ -225,7 +232,7 @@ for (const style of STYLES) {
   });
 
   test(`${style}: a request the model says is too long is shortened and sent again`, async () => {
-    const cwd = mkdtempSync(join(tmpdir(), 'murmur-api-'));
+    const cwd = mkdtempSync(join(tmpdir(), 'overprint-api-'));
     writeFileSync(join(cwd, 'big.txt'), 'z'.repeat(30_000));
     const s = await serve([reply(style, '', [['read_file', { path: 'big.txt' }]]), (r, q, b) => JSON.stringify(b.messages).length > 12_000 ? status(400, { error: { message: 'prompt is too long: exceeds the context window' } })(r, q, b) : reply(style, 'fits')(r, q, b)]);
     const t = await run(s.url, style, { cwd });
@@ -305,13 +312,13 @@ test('stop kills a running command', { skip: process.platform === 'win32' }, asy
 
 test('trim drops whole turns first and reports whether it changed anything', () => {
   const turn = (n: number) => [{ role: 'user', content: `p${n}` }, { role: 'assistant', content: null, tool_calls: [{ id: `c${n}` }] }, { role: 'tool', tool_call_id: `c${n}`, content: 'x'.repeat(1000) }, { role: 'assistant', content: 'done' }];
-  const h: any[] = [{ murmur: 'meta' }, ...turn(1), ...turn(2), ...turn(3), { role: 'user', content: 'p4' }];
+  const h: any[] = [{ overprint: 'meta' }, ...turn(1), ...turn(2), ...turn(3), { role: 'user', content: 'p4' }];
   assert.equal(trim(h, 100_000), false);
   assert.equal(trim(h, 2500), true);
   assert.deepEqual(h.filter(m => m.role === 'user').map(m => m.content), ['p3', 'p4']); paired(h.slice(1));
   for (let max = 300; max < 5000; max += 50) {
-    const g: any[] = [{ murmur: 'meta' }, ...turn(1), ...turn(2), ...turn(3)];
-    trim(g, max); paired(g.slice(1)); assert.equal(g[0].murmur, 'meta'); assert.equal(g[1].role, 'user', `max ${max}`);
+    const g: any[] = [{ overprint: 'meta' }, ...turn(1), ...turn(2), ...turn(3)];
+    trim(g, max); paired(g.slice(1)); assert.equal(g[0].overprint, 'meta'); assert.equal(g[1].role, 'user', `max ${max}`);
   }
-  assert.equal(trim([{ murmur: 'meta' }, { role: 'user', content: 'x'.repeat(5000) }], 100), false);
+  assert.equal(trim([{ overprint: 'meta' }, { role: 'user', content: 'x'.repeat(5000) }], 100), false);
 });

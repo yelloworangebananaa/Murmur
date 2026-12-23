@@ -41,15 +41,15 @@ export function teamCall(o: { me: { id: string; name: string }; view(): RoomView
     let clean: BoardOp;
     try { clean = boardOp(op); } catch (e: any) { return no(e.message); }
     const r = await o.op(clean);
-    if (!r.ok) return no(`The board refused. ${untrusted('murmur board', r.error ?? 'no reason given')}`);
-    return { ok: true, text: `${said(r.tasks ?? [])}\n${untrusted('murmur board', r.tasks ?? [])}` };
+    if (!r.ok) return no(`The board refused. ${untrusted('overprint board', r.error ?? 'no reason given')}`);
+    return { ok: true, text: `${said(r.tasks ?? [])}\n${untrusted('overprint board', r.tasks ?? [])}` };
   };
   return async (name, args) => {
     const a: any = args !== null && typeof args === 'object' ? args : {};
     switch (name) {
       case 'room_status': {
         const v = o.view(), lead = v.agents.find(x => x.id === v.board?.lead)?.name;
-        return { ok: true, text: `You are ${o.me.name}.\n${untrusted('murmur room', { room: v.name, people: v.peers.map(p => p.name), lead: lead ?? null,
+        return { ok: true, text: `You are ${o.me.name}.\n${untrusted('overprint room', { room: v.name, people: v.peers.map(p => p.name), lead: lead ?? null,
           agents: v.agents.map(x => ({ name: x.name, runs: x.cli, owner: x.owner, status: x.status, doing: x.doing })), tasks: v.board?.tasks ?? [],
           chat: v.feed.filter(e => e.kind === 'chat' || e.kind === 'agent').slice(-15).map(e => ({ from: e.from, text: e.text.slice(0, 1000) })) })}` };
       }

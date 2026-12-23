@@ -4,6 +4,7 @@ import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { newId, redact, sha256 } from '../shared.ts';
+import { draftOf, type OnLive, type Read } from './live.ts';
 import { okPath } from './sync.ts';
 import { fileTools } from './files.ts';
 import type { ToolDef, TeamCall } from './tools.ts';
@@ -90,7 +91,7 @@ function netError(e: any, p: Provider): ApiError {
 export async function call(p: Provider, path: string, signal: AbortSignal, body?: unknown): Promise<IncomingMessage> {
   const data = body === undefined ? undefined : JSON.stringify(body);
   let url = new URL(apiRoot(p.baseUrl) + path);
-  const headers: Record<string, string | number> = { accept: data ? 'text/event-stream, application/json' : 'application/json', 'user-agent': 'murmur', ...(data ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } : {}) };
+  const headers: Record<string, string | number> = { accept: data ? 'text/event-stream, application/json' : 'application/json', 'user-agent': 'overprint', ...(data ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } : {}) };
   // Same requests either way; other servers with this API (Ollama, gateways) document the older version only.
   if (p.style === 'anthropic') headers['anthropic-version'] = isAnthropic(p) ? '2026-10-21' : '2023-06-01';
   if (p.key) headers[p.style === 'anthropic' ? 'x-api-key' : 'authorization'] = p.style === 'anthropic' ? p.key : `Bearer ${p.key}`;
@@ -164,11 +165,11 @@ const streamError = (o: any, p: Provider) => {
   return new ApiError(`The model server reported an error.${says(o, p.key)}`, { retry: /overloaded|api_error|server_error|timeout|rate_limit|\b(429|5\d\d)\b/.test(kind) });
 };
 
-async function once(p: Provider, body: any, signal: AbortSignal): Promise<Reply> {
+async function once(p: Provider, body: any, signal: AbortSignal, live?: OnLive): Promise<Reply> {
   const res = await call(p, p.style === 'openai' ? '/chat/completions' : '/messages', signal, body);
   if (res.statusCode !== 200) throw statusError(res, await textOf(res, 64 << 10), p, body.model);
   if (isHtml(res)) { res.destroy(); throw notApi(p); }
-  const read = p.style === 'openai' ? openaiReader() : anthropicReader();
+  const read = p.style === 'openai' ? openaiReader(live) : anthropicReader(live);
   const feed = (s: string) => {
     let o: any;
     try { o = JSON.parse(s); } catch { throw new ApiError('The server sent a broken reply.', { retry: true }); }
@@ -183,17 +184,17 @@ async function once(p: Provider, body: any, signal: AbortSignal): Promise<Reply>
 }
 type Reader = { add(o: any): void; done(): void; end(): Reply | null };
 
-function openaiReader(): Reader {
+function openaiReader(live?: OnLive): Reader {
   const calls: any[] = [];
   let text = '', refusal = '', thought = '', finish = '', done = false;
-  const details: any[] = [];
+  const details: any[] = [], said: Read = () => ({ text: text.replace(/^\s*<think>[^]*?(<\/think>|$)/, '').trimStart() });
   return {
     done() { done = true; },
     add(o) {
       const ch = o.choices?.[0], d = ch?.delta ?? ch?.message;
       if (ch?.finish_reason) finish = ch.finish_reason;
       if (!d) return;
-      if (typeof d.content === 'string') text += d.content;
+      if (typeof d.content === 'string' && d.content) { text += d.content; live?.(said); }
       if (typeof d.refusal === 'string') refusal += d.refusal;
       // Some services (DeepSeek, OpenRouter) need their reasoning sent back unchanged.
       if (typeof d.reasoning_content === 'string') thought += d.reasoning_content;
@@ -203,9 +204,11 @@ function openaiReader(): Reader {
         // Fragments are joined by index. Some servers leave it out, or use one index for several calls with their own ids.
         let c = calls.findLast(x => index === undefined ? (id ? x.id === id : !name) : x.index === index);
         if (!c || (id && name && c.id && c.id !== id)) calls.push(c = { index, id: '', name: '', args: '', extra: {} });
+        const own = c;
         c.id ||= id || '';
         if (name && name !== c.name) c.name += name;
         if (f?.arguments) c.args += typeof f.arguments === 'string' ? f.arguments : JSON.stringify(f.arguments);
+        live?.(c.read ??= () => draftOf(own.name, own.args));
         Object.assign(c.extra, extra); // e.g. Gemini's extra_content signature, required on the next request
       }
     },
@@ -221,8 +224,9 @@ function openaiReader(): Reader {
   };
 }
 
-function anthropicReader(): Reader {
+function anthropicReader(live?: OnLive): Reader {
   let blocks: any[] = [], json: string[] = [], stop = '';
+  const reads: Read[] = [];
   return {
     done() {},
     add(o) {
@@ -236,6 +240,7 @@ function anthropicReader(): Reader {
         else if (d.type === 'input_json_delta') json[o.index] = (json[o.index] ?? '') + d.partial_json;
         else if (d.type === 'thinking_delta') b.thinking += d.thinking;
         else if (d.type === 'signature_delta') b.signature = (b.signature ?? '') + d.signature;
+        if (d.type === 'text_delta' || d.type === 'input_json_delta') live?.(reads[o.index] ??= () => b.type === 'text' ? { text: b.text.trimStart() } : draftOf(b.name, json[o.index] ?? ''));
       }
     },
     end() {
@@ -296,10 +301,19 @@ const toolLine = (c: Call, cwd: string) => { // same short form as agent.ts, so 
   return `${VERBS[c.name] ?? c.name} ${String(what).split('\n')[0].slice(0, 200)}`.trim();
 };
 
-export function runApiTurn(o: { provider: Provider; model: string; prompt: string; cwd: string; history: unknown[]; fullAccess?: boolean; teamTools: ToolDef[]; callTeam: TeamCall; onOut: Out;
+export function runApiTurn(o: { provider: Provider; model: string; prompt: string; cwd: string; history: unknown[]; fullAccess?: boolean; teamTools: ToolDef[]; callTeam: TeamCall; onOut: Out; onLive?: OnLive;
   limits?: Partial<typeof LIMITS> }): { done: Promise<void>; stop(): void } {
   const lim = { ...LIMITS, ...o.limits }, p = o.provider, h = o.history as any[], ac = new AbortController(), signal = ac.signal;
   const show: Out = (kind, text) => { if (text) o.onOut(kind, scrub(text, p.key, kind === 'error' ? 6 : 12)); };
+  // Text on its way out may end inside the key; that end waits until it is clear what it is.
+  const safe = (s: string) => {
+    const key = p.key && p.key.length >= 12 ? p.key : ''; // same limit as show()
+    let n = Math.min(key.length - 1, s.length);
+    while (n > 0 && !key.startsWith(s.slice(-n))) n--;
+    return scrub(n > 0 ? s.slice(0, -n) : s, key, 12);
+  };
+  const live: OnLive | undefined = o.onLive && (read => o.onLive!(reads.get(read) ?? reads.set(read, () => { const d = read(); return d && { ...d, text: safe(d.text), ...(d.old ? { old: safe(d.old) } : {}) }; }).get(read)!));
+  const reads = new WeakMap<Read, Read>(); // one wrapper each: a new function means a new draft
   let late = false;
   const timer = setTimeout(() => { late = true; ac.abort(); }, lim.turnMs);
   timer.unref();
@@ -308,7 +322,7 @@ export function runApiTurn(o: { provider: Provider; model: string; prompt: strin
 
   async function ask(body: any): Promise<Reply> {
     for (let n = 0; ; n++) {
-      try { return await once(p, body, signal); } catch (err) {
+      try { return await once(p, body, signal, live); } catch (err) {
         signal.throwIfAborted();
         const e = err instanceof ApiError ? err : netError(err, p);
         if (!e.retry || n >= lim.retries) throw e;
@@ -325,7 +339,7 @@ export function runApiTurn(o: { provider: Provider; model: string; prompt: strin
     const defs = [...files.defs, ...o.teamTools.filter(d => !mine.has(d.name))], names = new Set(defs.map(d => d.name));
     // Messages of another model or API do not carry over: formats, signatures and reasoning fields differ.
     const who = `${p.style} ${apiRoot(p.baseUrl)} ${o.model}`, tools = sha256(SYSTEM + JSON.stringify(defs));
-    if (h[0]?.murmur !== who) h.splice(0, h.length, { murmur: who, tools });
+    if (h[0]?.overprint !== who) h.splice(0, h.length, { overprint: who, tools });
     else if (h[0].tools !== tools) { dropThinking(h); h[0].tools = tools; }
     const prompt = { role: 'user', content: o.prompt };
     h.push(prompt);

@@ -22,7 +22,7 @@ test('app.css exists and is a dark theme', () => {
 
 for (const file of ['app.js', 'fx.js']) {
   test(`${file} parses as an ES module`, () => {
-    const tmp = mkdtempSync(join(tmpdir(), 'murmur-web-'));
+    const tmp = mkdtempSync(join(tmpdir(), 'overprint-web-'));
     try {
       const f = join(tmp, file.replace(/\.js$/, '.mjs'));
       writeFileSync(f, read(file));
@@ -46,6 +46,6 @@ test('app.js mounts the WebGL backdrops from fx.js', () => {
 test('app.js wires every spec route and the CSRF header', () => {
   const js = read('app.js');
   for (const r of ['setup', 'login', 'invite', 'device', 'board', 'memory', 'people', '\\/s\\/']) assert.match(js, new RegExp(r));
-  assert.match(js, /'x-murmur-csrf': '1'/);
+  assert.match(js, /'x-overprint-csrf': '1'/);
   assert.match(js, /\/ws\/ui\?workspace=/);
 });

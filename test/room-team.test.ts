@@ -5,16 +5,19 @@ import { mkdtempSync, writeFileSync, readFileSync, readdirSync, existsSync, mkdi
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createServer, get } from 'node:http';
+import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
+import { WebSocket } from 'ws';
 import { createPeer } from '../src/room/peer.ts';
 
-const tmp = () => mkdtempSync(join(tmpdir(), 'murmur-team-'));
+const tmp = () => mkdtempSync(join(tmpdir(), 'overprint-team-'));
 async function until(what: string, fn: () => unknown, ms = 15_000) {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 30))) if (fn()) return;
   assert.fail(`timed out waiting for ${what}`);
 }
 const host = (o: object = {}) => createPeer({ home: tmp(), port: 0, hubPort: 0, hubHost: '127.0.0.1', publicHost: '127.0.0.1', ...o });
 type P = Awaited<ReturnType<typeof createPeer>>;
-const post = (P: P, name: string, body: unknown) => fetch(`${P.url}/api/${name}`, { method: 'POST', headers: { 'x-murmur': '1' }, body: JSON.stringify(body) }).then(async r => ({ status: r.status, ...(await r.json() as any) }));
+const post = (P: P, name: string, body: unknown) => fetch(`${P.url}/api/${name}`, { method: 'POST', headers: { 'x-overprint': '1' }, body: JSON.stringify(body) }).then(async r => ({ status: r.status, ...(await r.json() as any) }));
 
 // Does what its prompt tells it, using reply lines. Logs start and end of every piece of work to `log` (outside the room).
 const SCRIPT = `import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
@@ -179,7 +182,7 @@ test('local server: /mcp needs a local host and a live token; pages carry a cont
   try {
     const raw = (path: string, headers: Record<string, string>) => new Promise<number>(r => get(`${A.url}${path}`, { headers }, s => { s.resume(); r(s.statusCode!); }));
     assert.equal(await raw('/mcp', { host: 'evil.example:80' }), 403);
-    assert.equal((await fetch(`${A.url}/mcp`, { method: 'POST', headers: { 'x-murmur': '1', authorization: 'Bearer made-up' }, body: '{}' })).status, 401);
+    assert.equal((await fetch(`${A.url}/mcp`, { method: 'POST', headers: { 'x-overprint': '1', authorization: 'Bearer made-up' }, body: '{}' })).status, 401);
     const page = await fetch(A.url);
     assert.match(page.headers.get('content-security-policy')!, /^default-src 'none'; script-src 'self';.*frame-ancestors 'none'$/);
     const font = await fetch(`${A.url}/font-2.woff2`);
@@ -193,7 +196,7 @@ test('a claude agent gets the team tools over MCP and works a job alone', { skip
   const bin = tmp(), old = process.env.PATH, folder = tmp();
   writeFileSync(join(bin, 'claude'), `#!${process.execPath}
 const fs = require('node:fs'), args = process.argv.slice(2), out = o => console.log(JSON.stringify({ session_id: 's-1', ...o }));
-const cfg = JSON.parse(fs.readFileSync(args.find(a => a.startsWith('--mcp-config=')).slice(13), 'utf8')).mcpServers.murmur;
+const cfg = JSON.parse(fs.readFileSync(args.find(a => a.startsWith('--mcp-config=')).slice(13), 'utf8')).mcpServers.overprint;
 const auth = cfg.headers.Authorization.replace(/\\$\\{(\\w+)\\}/, (_, v) => process.env[v]), prompt = fs.readFileSync(0, 'utf8');
 const call = async (name, a) => { const r = await fetch(cfg.url, { method: 'POST', headers: { authorization: auth, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: a } }) }); return (await r.json()).result; };
 (async () => {
@@ -266,7 +269,7 @@ test('a folder used for a second room keeps its files; what a room deletes or re
     await A.api.create({ name: 'gio', room: 'one', folder: fa });
     await until('shared', () => A.state().files.includes('app.js'));
     await A.api.leave({});
-    assert.ok(rd(fa, '.murmur/known.json')?.includes('app.js'));
+    assert.ok(rd(fa, '.overprint/known.json')?.includes('app.js'));
     await A.api.create({ name: 'gio', room: 'two', folder: fa });
     await until('connected', () => A.state().room?.connected);
     await until('shared again', () => A.state().files.includes('app.js'));
@@ -274,10 +277,48 @@ test('a folder used for a second room keeps its files; what a room deletes or re
     // A friend joins with a folder that already has a different app.js: the room's copy wins, theirs is kept aside.
     await B.api.join({ name: 'mina', link: A.state().room!.invite, folder: fb });
     await until('friend has it', () => rd(fb, 'app.js') === 'mine');
-    assert.equal(rd(fb, '.murmur/trash/app.js'), 'theirs, never shared');
+    assert.equal(rd(fb, '.overprint/trash/app.js'), 'theirs, never shared');
     // A deletes it: it disappears at B too, and stays in B's trash.
     rmSync(join(fa, 'app.js'));
     await until('deleted at the friend', () => rd(fb, 'app.js') === null);
-    assert.equal(rd(fb, '.murmur/trash/app.js'), 'mine');
+    assert.equal(rd(fb, '.overprint/trash/app.js'), 'mine');
   } finally { await B.close(); await A.close(); }
+});
+
+test('starter agents take the next free name, and "connected" means the room\'s agents are known', async () => {
+  const A = await host(), B = await createPeer({ home: tmp(), port: 0 });
+  try {
+    await A.api.create({ name: 'gio', room: 'demo', folder: tmp() }); await until('A connected', () => A.state().room?.connected);
+    const p = (await A.api.saveProvider({ name: 'On this computer', style: 'openai', baseUrl: 'http://127.0.0.1:1/v1' }) as any).provider, q = (await B.api.saveProvider({ name: 'On this computer', style: 'openai', baseUrl: 'http://127.0.0.1:1/v1' }) as any).provider;
+    const starters = (id: string) => [{ name: 'Claude', cli: 'claude' }, { name: 'Codex', cli: 'codex' }, { name: 'Local', cli: 'api', providerId: id, model: 'm' }];
+    for (const s of starters(p.id)) await A.api.addAgent({ ...s, numbered: true });
+    await until('three agents', () => A.state().agents.length === 3);
+    const seen: any[] = [], page = new WebSocket(`${B.url.replace('http', 'ws')}/ws`, { origin: B.url }); page.on('message', m => seen.push(JSON.parse(String(m)))); await once(page, 'message');
+    await B.api.join({ name: 'sam', link: A.state().room!.invite, folder: tmp() });
+    await until('B connected', () => seen.some(m => m.room?.connected));
+    assert.equal(seen.find(m => m.room?.connected).agents.length, 3); // the first moment the page adds its agents
+    for (const s of starters(q.id)) await B.api.addAgent({ ...s, numbered: true });
+    await until('six agents', () => A.state().agents.length === 6);
+    assert.deepEqual(A.state().agents.map(a => a.name).sort(), ['Claude', 'Claude2', 'Codex', 'Codex2', 'Local', 'Local2']);
+    assert.throws(() => B.api.addAgent({ name: 'Claude', cli: 'claude' }), /already an agent called Claude/); // a name someone typed is not changed
+  } finally { await B.close(); await A.close(); }
+});
+
+test('a file still being checked when its room is left does not reach the next room', { skip: process.platform === 'win32' }, async () => {
+  const bin = tmp(), mark = join(bin, 'asked'), was = process.env.PATH, real = execFileSync('which', ['git'], { encoding: 'utf8' }).trim(), one = tmp();
+  execFileSync('git', ['init', '-q'], { cwd: one });
+  const A = await host();
+  try {
+    await A.api.create({ name: 'gio', room: 'one', folder: one }); await until('room one', () => A.state().room?.connected);
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\ntouch '${mark}'\nsleep 1\nexec '${real}' "$@"\n`, { mode: 0o755 });
+    process.env.PATH = `${bin}:${was}`;
+    await new Promise(r => setTimeout(r, 300)); // the watcher starts a moment after the room
+    writeFileSync(join(one, 'private-to-one.txt'), 'x');
+    await until('git to be asked', () => existsSync(mark));
+    process.env.PATH = was;
+    await A.api.create({ name: 'gio', room: 'two', folder: tmp() }); await until('room two', () => A.state().room?.connected && A.state().room?.name === 'two');
+    await new Promise(r => setTimeout(r, 1200));
+    const B = await createPeer({ home: tmp(), port: 0 });
+    try { await B.api.join({ name: 'sam', link: A.state().room!.invite, folder: tmp() }); await until('B in two', () => B.state().room?.connected); assert.deepEqual(B.state().files, []); } finally { await B.close(); }
+  } finally { process.env.PATH = was; await A.close(); }
 });
